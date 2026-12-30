@@ -162,7 +162,7 @@ export async function POST(request: Request) {
         model,
         temperature: 0.1,
         reasoning_effort: "low",
-        max_tokens: 1500,
+        max_tokens: 4096,
         messages: [{ role: "user", content: contentParts }],
       }),
     });
