@@ -118,13 +118,14 @@ async function callDeepSeekVision(
 
   if (!dsRes.ok) {
     const errText = await dsRes.text();
-    throw new Error(`DeepSeek API error (${dsRes.status}): ${errText.slice(0, 200)}`);
+    console.error("Certificate OCR upstream error:", dsRes.status, errText);
+    throw new Error(`Document scanner service error (${dsRes.status}). Please try again.`);
   }
 
   const dsJson = await dsRes.json();
   const rawText = dsJson?.choices?.[0]?.message?.content || "";
   if (!rawText) {
-    throw new Error("DeepSeek returned an empty response. Please try a clearer photo.");
+    throw new Error("Could not read text from the photo. Please try a clearer image.");
   }
 
   const cleaned = rawText
@@ -227,7 +228,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "DeepSeek API key is missing. Add NEXT_DEEPSEEKER_API_KEY to your .env file and restart the server.",
+            "Document scanner service is not configured. Please contact your system administrator.",
         },
         { status: 503 }
       );
@@ -351,18 +352,18 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      engine: "DeepSeek Flash Vision",
+      engine: "Certificate Scanner",
       data: validated,
       uprightImageDataUrl,
       autoRotatedDeg: appliedRot,
     });
   } catch (error: any) {
-    console.error("DeepSeek Certificate OCR error:", error);
+    console.error("Certificate OCR error:", error);
     return NextResponse.json(
       {
         error:
           error?.message ||
-          "Failed to scan vehicle certificate with DeepSeek. Please try again.",
+          "Failed to scan vehicle certificate. Please try again.",
       },
       { status: 500 }
     );

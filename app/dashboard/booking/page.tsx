@@ -1561,7 +1561,7 @@ function BookingDeskContent() {
       }
 
       if (!res.ok || !payload?.success || !payload?.data) {
-        setScanError(payload?.error || "Could not scan certificate with DeepSeek.");
+        setScanError(payload?.error || "Could not scan vehicle certificate. Please try again.");
         return;
       }
 
@@ -1573,7 +1573,7 @@ function BookingDeskContent() {
       setPendingVerification({
         imageDataUrl: payload.uprightImageDataUrl || localPreviewUrl || "",
         extraction: payload.data as DvlaCertificateExtraction,
-        engineLabel: payload.engine || "DeepSeek Flash Vision",
+        engineLabel: "Certificate Scanner",
       });
     } catch (err: any) {
       if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
