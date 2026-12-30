@@ -1555,11 +1555,11 @@ function BookingDeskContent() {
         return;
       }
 
-      // Open Side-by-Side Verification Modal (Section H)
+      // Open Side-by-Side Verification Modal (auto-rotated upright if server corrected orientation)
       setPendingVerification({
-        imageDataUrl: dataUrl,
+        imageDataUrl: payload.uprightImageDataUrl || dataUrl,
         extraction: payload.data as DvlaCertificateExtraction,
-        engineLabel: payload.engine || "DeepSeek Vision (v1.0)",
+        engineLabel: payload.engine || "DeepSeek Flash Vision",
       });
     } catch (err: any) {
       setScanError(err?.message || "Failed to scan certificate image.");
