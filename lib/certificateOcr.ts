@@ -220,7 +220,7 @@ export function prepareCertificateImage(
       const img = new Image();
       img.onerror = () => reject(new Error("Invalid image file"));
       img.onload = () => {
-        const MAX_DIM = 2400;
+        const MAX_DIM = 1600;
         let { width, height } = img;
         if (width > MAX_DIM || height > MAX_DIM) {
           if (width > height) {
@@ -263,8 +263,16 @@ export function prepareCertificateImage(
           ctx.putImageData(imgData, 0, 0);
         }
 
+        // Keep base64 payload safely under ~900KB so mobile uploads never hit 413 Payload Too Large
+        let quality = 0.85;
+        let dataUrl = canvas.toDataURL("image/jpeg", quality);
+        while (dataUrl.length > 900_000 && quality > 0.5) {
+          quality = Number((quality - 0.1).toFixed(2));
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+
         resolve({
-          dataUrl: canvas.toDataURL("image/jpeg", 0.95),
+          dataUrl,
           mimeType: "image/jpeg",
         });
       };

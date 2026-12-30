@@ -1537,7 +1537,19 @@ function BookingDeskContent() {
         body: JSON.stringify({ imageBase64: dataUrl, mimeType }),
       });
 
-      const payload = await res.json();
+      const rawText = await res.text();
+      let payload: any = null;
+      try {
+        payload = JSON.parse(rawText);
+      } catch {
+        setScanError(
+          res.status === 413
+            ? "Photo is too large to upload. Please try again with a slightly closer shot."
+            : `Server returned an unexpected response (${res.status}). Please try again.`
+        );
+        return;
+      }
+
       if (!res.ok || !payload?.success || !payload?.data) {
         setScanError(payload?.error || "Could not scan certificate with DeepSeek.");
         return;
