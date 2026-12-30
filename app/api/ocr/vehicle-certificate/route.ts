@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { validateDvlaExtraction } from "@/lib/dvlaCertificateSchema";
 
+export const maxDuration = 60;
+
 const CANONICAL_DVLA_PROMPT = `You are a high-precision OCR & document vision system for Ghana DVLA Vehicle Registration Certificates (Page 2 & Page 3).
 
 DOCUMENT LAYOUT:
@@ -159,6 +161,8 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model,
         temperature: 0.1,
+        reasoning_effort: "low",
+        max_tokens: 1500,
         messages: [{ role: "user", content: contentParts }],
       }),
     });

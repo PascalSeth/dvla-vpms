@@ -220,7 +220,7 @@ export function prepareCertificateImage(
       const img = new Image();
       img.onerror = () => reject(new Error("Invalid image file"));
       img.onload = () => {
-        const MAX_DIM = 1600;
+        const MAX_DIM = 1280;
         let { width, height } = img;
         if (width > MAX_DIM || height > MAX_DIM) {
           if (width > height) {
