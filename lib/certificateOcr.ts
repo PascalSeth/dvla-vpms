@@ -205,6 +205,117 @@ export function parseDvlaCertificateText(rawText: string): ParsedCertificateData
 }
 
 /**
+ * Mobile-safe, low-memory image compressor that outputs a binary JPEG Blob (~150-350KB)
+ * using createImageBitmap / URL.createObjectURL (avoids huge FileReader DataURL strings
+ * that crash or stall mobile browsers on 12MP-48MP camera photos).
+ * Falls back to the original File if the browser cannot decode it (e.g. HEIC),
+ * letting the server's `sharp` pipeline handle it natively.
+ */
+export async function prepareCertificateBlob(
+  file: File,
+  rotationDeg: number = 0
+): Promise<{ blob: Blob; filename: string; previewUrl: string; wasRotatedOnClient: boolean }> {
+  const MAX_DIM = 1600;
+  let objectUrl: string | null = null;
+
+  try {
+    let source: CanvasImageSource;
+    let width: number;
+    let height: number;
+    let closeBitmap: (() => void) | null = null;
+
+    if (typeof createImageBitmap === "function") {
+      try {
+        const bitmap = await createImageBitmap(file);
+        source = bitmap;
+        width = bitmap.width;
+        height = bitmap.height;
+        closeBitmap = () => bitmap.close();
+      } catch {
+        objectUrl = URL.createObjectURL(file);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Could not decode image"));
+          el.src = objectUrl!;
+        });
+        source = img;
+        width = img.naturalWidth || img.width;
+        height = img.naturalHeight || img.height;
+      }
+    } else {
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Could not decode image"));
+        el.src = objectUrl!;
+      });
+      source = img;
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+    }
+
+    if (width > MAX_DIM || height > MAX_DIM) {
+      if (width > height) {
+        height = Math.round((height * MAX_DIM) / width);
+        width = MAX_DIM;
+      } else {
+        width = Math.round((width * MAX_DIM) / height);
+        height = MAX_DIM;
+      }
+    }
+
+    const rad = (rotationDeg * Math.PI) / 180;
+    const swap = rotationDeg % 180 !== 0;
+    const canvas = document.createElement("canvas");
+    canvas.width = swap ? height : width;
+    canvas.height = swap ? width : height;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(rad);
+    ctx.drawImage(source, -width / 2, -height / 2, width, height);
+
+    if (closeBitmap) closeBitmap();
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("Blob export failed"))),
+        "image/jpeg",
+        0.86
+      );
+    });
+
+    // Free canvas memory immediately on mobile
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return {
+      blob,
+      filename: "certificate.jpg",
+      previewUrl: URL.createObjectURL(blob),
+      wasRotatedOnClient: true,
+    };
+  } catch {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    // Fallback: send original file directly to server (sharp handles HEIC/EXIF/resizing)
+    return {
+      blob: file,
+      filename: file.name || "certificate.jpg",
+      previewUrl: URL.createObjectURL(file),
+      wasRotatedOnClient: false,
+    };
+  }
+}
+
+/**
  * Preprocesses a photo on canvas: resizes, optionally rotates (0/90/180/270),
  * and optionally enhances grayscale contrast for better offline OCR accuracy.
  */

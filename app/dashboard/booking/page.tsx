@@ -9,7 +9,7 @@ import {
   Reservation,
 } from "../../../components/reservationsData";
 import { DigitalPlate, PlateCategory } from "@/components/DigitalPlate";
-import { prepareCertificateImage } from "@/lib/certificateOcr";
+import { prepareCertificateBlob } from "@/lib/certificateOcr";
 import { DvlaCertificateExtraction } from "@/lib/dvlaCertificateSchema";
 import { CertificateVerificationModal } from "@/components/CertificateVerificationModal";
 import { TabAutocompleteInput } from "@/components/TabAutocompleteInput";
@@ -1529,12 +1529,20 @@ function BookingDeskContent() {
     setScanWarning(null);
     setScanSummary(null);
 
+    let localPreviewUrl: string | null = null;
     try {
-      const { dataUrl, mimeType } = await prepareCertificateImage(file, rotationDeg, false);
+      const { blob, filename, previewUrl, wasRotatedOnClient } = await prepareCertificateBlob(file, rotationDeg);
+      localPreviewUrl = previewUrl;
+
+      const formData = new FormData();
+      formData.append("file", blob, filename);
+      if (rotationDeg && !wasRotatedOnClient) {
+        formData.append("rotationDeg", String(rotationDeg));
+      }
+
       const res = await fetch("/api/ocr/vehicle-certificate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: dataUrl, mimeType }),
+        body: formData,
       });
 
       const rawText = await res.text();
@@ -1544,7 +1552,9 @@ function BookingDeskContent() {
       } catch {
         setScanError(
           res.status === 413
-            ? "Photo is too large to upload. Please try again with a slightly closer shot."
+            ? "Photo is too large to upload. Please try taking a slightly closer photo."
+            : res.status === 504
+            ? "Scan timed out on slow mobile network. Please tap Take Photo again."
             : `Server returned an unexpected response (${res.status}). Please try again.`
         );
         return;
@@ -1556,13 +1566,22 @@ function BookingDeskContent() {
       }
 
       // Open Side-by-Side Verification Modal (auto-rotated upright if server corrected orientation)
+      if (payload.uprightImageDataUrl && localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+        localPreviewUrl = null;
+      }
       setPendingVerification({
-        imageDataUrl: payload.uprightImageDataUrl || dataUrl,
+        imageDataUrl: payload.uprightImageDataUrl || localPreviewUrl || "",
         extraction: payload.data as DvlaCertificateExtraction,
         engineLabel: payload.engine || "DeepSeek Flash Vision",
       });
     } catch (err: any) {
-      setScanError(err?.message || "Failed to scan certificate image.");
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+      setScanError(
+        err?.message === "Failed to fetch" || err?.message === "Load failed"
+          ? "Network connection interrupted during upload. Please check your mobile signal and try again."
+          : err?.message || "Failed to scan certificate image."
+      );
     } finally {
       setIsScanningCert(false);
       setScanProgress(null);
@@ -1570,12 +1589,17 @@ function BookingDeskContent() {
   };
 
   const handleCertificateScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     setLastScanFile(file);
     setScanRotation(0);
-    await runCertificateOcr(file, 0);
+    try {
+      await runCertificateOcr(file, 0);
+    } finally {
+      // Clear input AFTER processing so mobile Safari/Chrome never loses the file handle
+      input.value = "";
+    }
   };
 
   const handleRotateAndRescan = async () => {

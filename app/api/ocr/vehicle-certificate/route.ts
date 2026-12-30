@@ -6,21 +6,42 @@ export const maxDuration = 60;
 
 const COMPACT_DVLA_PROMPT = `You are a high-precision OCR extractor for Ghana DVLA Vehicle Registration Certificates (Page 2 & Page 3).
 
+CRITICAL — OVERPRINTED / EMBEDDED TEXT ON DVLA FORMS:
+This certificate has TWO distinct text layers:
+  (A) Pre-printed template labels (smaller, thinner, lighter printed box headers like "FULL NAME OF OWNER(S)", "POSTAL ADDRESS:", "RESIDENTIAL/LOCATION ADDRESS:", "TEL. NO.(s):", "E-MAIL ADDRESS:", "VEHICLE REG. No.", "FUEL TYPE", "NO. OF CYL.", "CC").
+  (B) Overprinted data values (darker black computer-printed text filled by DVLA).
+On real DVLA certificates, the darker overprinted data (B) is frequently SHIFTED by a few millimeters so words are physically embedded/overlapping directly on top of the lighter pre-printed labels (A), or shifted into a neighboring box!
+You MUST:
+- Visually separate the darker overprinted value characters from any overlapping lighter pre-printed label characters underneath them. NEVER blend letters from a background label (like "POSTAL ADDRESS", "TEL NO", "E-MAIL") into an overprinted value (for example, an owner's first name printed directly on top of "POSTAL ADDRESS:").
+- Match shifted values to the correct field using BOTH section proximity AND data type:
+  • Ghana plate format (e.g. "AT 5797-26", "GR 1234-25", "GX 4521-24") -> regNo
+  • 17-char alphanumeric VIN (no I/O/Q) -> chassisNo
+  • Vehicle brand (Honda, Toyota, Hyundai, etc.) -> make; model (CR-V, Corolla, Hilux, etc.) -> model
+  • 4-digit year (1980-2029) -> year
+  • Body style (ST/WAGON, SALOON, SUV, PICKUP, HATCHBACK, BUS) -> bodyType
+  • Vehicle use (Private, Commercial, Government, Motorcycle) -> use
+  • Fuel (Petrol, Diesel, Hybrid, Electric) -> fuelType
+  • Single/two-digit cylinder count (2-12) near NO. OF CYL. -> cylinders
+  • Engine capacity in CC (e.g. 1200, 1500, 1800, 2000, 2500, 3000) near CC -> engineCC
+  • Full legal name(s) inside "PARTICULARS OF REGISTERED OWNER(S)" (even if shifted down onto the "POSTAL ADDRESS:" line!) -> registeredOwnerName
+  • 10-digit Ghana phone numbers starting with 02/03/05 (even if shifted down near "E-MAIL ADDRESS:") -> registeredOwnerPhone
+  • Street/postal address (NOT an email, NOT the owner's name, NOT phone numbers) -> registeredOwnerAddress
+
 RULES:
-1. First determine "rotation_needed": how many degrees CLOCKWISE (0, 90, 180, or 270) the image must be rotated so the printed text "VEHICLE DESCRIPTION" reads upright left-to-right.
-   - If text reads top-to-bottom on the right (rotated 90° clockwise), rotation_needed = 270.
-   - If text is upside down, rotation_needed = 180.
-   - If text reads bottom-to-top on the left (rotated 90° counter-clockwise), rotation_needed = 90.
-   - If already upright left-to-right, rotation_needed = 0.
-2. Read "VEHICLE REG. No." (e.g. "AT 5797-26") and "CHASSIS NUMBER OR V.I.N." (17 chars, no I/O/Q) carefully character by character. Distinguish 7 vs 3, 9 vs 5, 5 vs 8, 6 vs 8, 0 vs O, 1 vs I.
+1. First identify "top_edge": which edge of the image is the TOP of the certificate ("VEHICLE DESCRIPTION" header) closest to?
+   - "TOP" = already upright (normal reading left-to-right)
+   - "RIGHT" = rotated sideways with "VEHICLE DESCRIPTION" along the right side
+   - "BOTTOM" = upside down with "VEHICLE DESCRIPTION" at the bottom
+   - "LEFT" = rotated sideways with "VEHICLE DESCRIPTION" along the left side
+2. Read "VEHICLE REG. No." and "CHASSIS NUMBER OR V.I.N." carefully character by character. Distinguish 7 vs 3, 9 vs 5, 5 vs 8, 6 vs 8, 0 vs O, 1 vs I.
 3. Preserve leading zeros on Ghana phone numbers (e.g. "0244546139").
 4. Page 2 "PARTICULARS OF REGISTERED OWNER(S)" -> registeredOwnerName, registeredOwnerPhone, registeredOwnerAddress.
 5. Page 3 "TO BE COMPLETED BY THE REGISTERED OWNER (SELLER)" ("NAME OF BUYER") & Buyer Tel -> buyerName, buyerPhone, buyerAddress.
-6. STRICT ANTI-HALLUCINATION: Return null for any blank, tiny, or blurry field you cannot clearly read. NEVER guess or invent a vehicle make/model/VIN (like Nissan/Toyota) if unreadable — return null and add a warning telling the officer to take a closer photo. Ignore engine number, weights, customs declaration, doors, seats, HP, certification, and official use.
+6. STRICT ANTI-HALLUCINATION: Return null for any blank, tiny, or blurry field you cannot clearly read. NEVER guess or invent a vehicle make/model/VIN if unreadable — return null and add a warning telling the officer to take a closer photo. Ignore engine number, weights, customs declaration, doors, seats, HP, certification, and official use.
 
 Return ONLY valid JSON with these exact keys:
 {
-  "rotation_needed": 0 | 90 | 180 | 270,
+  "top_edge": "TOP" | "RIGHT" | "BOTTOM" | "LEFT",
   "pages_detected": [2],
   "regNo": string | null,
   "chassisNo": string | null,
@@ -42,6 +63,7 @@ Return ONLY valid JSON with these exact keys:
 }`;
 
 interface CompactOcrResult {
+  top_edge?: "TOP" | "RIGHT" | "BOTTOM" | "LEFT" | string;
   rotation_needed?: number;
   pages_detected?: number[];
   regNo?: string | null;
@@ -211,27 +233,53 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const { imageBase64 } = body as { imageBase64?: string };
+    let rawBuffer: Buffer | null = null;
+    let manualRotation = 0;
 
-    if (!imageBase64) {
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await request.formData();
+      const file = formData.get("file");
+      const rotField = formData.get("rotationDeg");
+      if (rotField) manualRotation = Number(rotField) || 0;
+
+      if (file && typeof (file as Blob).arrayBuffer === "function") {
+        const ab = await (file as Blob).arrayBuffer();
+        rawBuffer = Buffer.from(ab);
+      }
+    } else {
+      const body = await request.json();
+      const { imageBase64, rotationDeg } = body as {
+        imageBase64?: string;
+        rotationDeg?: number;
+      };
+      if (rotationDeg) manualRotation = Number(rotationDeg) || 0;
+      if (imageBase64) {
+        const cleanB64 = imageBase64.includes(",")
+          ? imageBase64.split(",")[1]
+          : imageBase64;
+        rawBuffer = Buffer.from(cleanB64, "base64");
+      }
+    }
+
+    if (!rawBuffer || rawBuffer.length === 0) {
       return NextResponse.json(
         { error: "No certificate photograph provided for scanning." },
         { status: 400 }
       );
     }
 
-    const cleanB64 = imageBase64.includes(",")
-      ? imageBase64.split(",")[1]
-      : imageBase64;
-    const rawBuffer = Buffer.from(cleanB64, "base64");
+    // Step 1: Apply EXIF auto-orient (+ any manual rotation), resize to 1800px, and sharpen
+    const basePipeline = () => {
+      let s = sharp(rawBuffer!).rotate();
+      if (manualRotation % 360 !== 0) s = s.rotate(manualRotation % 360);
+      return s;
+    };
 
-    // Step 1: Apply EXIF auto-orient, resize to 1800px, and lightly sharpen for crisp digits
-    const preparedBuffer = await sharp(rawBuffer)
-      .rotate()
+    const preparedBuffer = await basePipeline()
       .resize(1800, 1800, { fit: "inside", withoutEnlargement: true })
       .sharpen()
-      .jpeg({ quality: 90 })
+      .jpeg({ quality: 88 })
       .toBuffer();
 
     const baseUrl = (
@@ -245,15 +293,23 @@ export async function POST(request: Request) {
     let appliedRot = 0;
 
     // Step 2: If certificate was sideways (90/270) or upside down (180), rotate upright and re-read for exact character accuracy!
-    const rot = Number(result.rotation_needed) || 0;
+    // Map visual top_edge ("TOP" | "RIGHT" | "BOTTOM" | "LEFT") to exact clockwise rotation degrees
+    const topEdge = String(result.top_edge || "").toUpperCase();
+    const rot =
+      topEdge === "RIGHT"
+        ? 270
+        : topEdge === "LEFT"
+        ? 90
+        : topEdge === "BOTTOM"
+        ? 180
+        : Number(result.rotation_needed) || 0;
     if (rot === 90 || rot === 180 || rot === 270) {
       const makeRotated = (deg: number) =>
-        sharp(rawBuffer)
-          .rotate()
+        basePipeline()
           .rotate(deg)
-          .resize(2000, 2000, { fit: "inside", withoutEnlargement: true })
+          .resize(1800, 1800, { fit: "inside", withoutEnlargement: true })
           .sharpen()
-          .jpeg({ quality: 90 })
+          .jpeg({ quality: 88 })
           .toBuffer();
 
       const uprightBuffer = await makeRotated(rot);
@@ -286,7 +342,12 @@ export async function POST(request: Request) {
     }
 
     const validated = mapCompactToCanonical(result);
-    const uprightImageDataUrl = `data:image/jpeg;base64,${finalBuffer.toString("base64")}`;
+    // Keep preview returned to mobile light (~90KB) for fast rendering over mobile data
+    const previewBuffer = await sharp(finalBuffer)
+      .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+    const uprightImageDataUrl = `data:image/jpeg;base64,${previewBuffer.toString("base64")}`;
 
     return NextResponse.json({
       success: true,
