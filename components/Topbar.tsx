@@ -510,17 +510,17 @@ export default function Topbar({ onMobileMenuOpen }: TopbarProps) {
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-xs text-slate-900 group-hover:text-amber-800">
-                                #{bk.id}
+                              <span className="font-bold text-xs text-slate-900 group-hover:text-amber-800 truncate">
+                                {bk.owner}
                               </span>
                               {bk.plate && (
-                                <span className="font-mono text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                <span className="font-mono text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0">
                                   {bk.plate}
                                 </span>
                               )}
                             </div>
                             <span className="block text-[11px] text-slate-600 truncate mt-0.5">
-                              {bk.owner} &bull; {bk.vehicle}
+                              {bk.vehicle}
                             </span>
                           </div>
                           <span

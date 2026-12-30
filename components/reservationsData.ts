@@ -7,9 +7,10 @@ export interface Reservation {
   prefix: string;        // e.g., "AD"
   year: string;          // e.g., "26"
   holder: string;
+  holderPhone?: string | null;
   authRef: string;
   expiryDate: string;
-  status: "Active" | "Alert" | "Expired";
+  status: "Active" | "Alert" | "Expired" | "ACTIVE" | "ALERT" | "EXPIRED";
   claimedCount: number;
   totalCount: number;
 }
@@ -199,8 +200,11 @@ export function checkPlateReservation(plateId: string, reservations: Reservation
     return { prefix: pPart, number: nPart, year: yPart };
   };
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+
   for (const res of reservations) {
-    if (res.status === "Expired") continue;
+    if (String(res.status || "").toUpperCase() === "EXPIRED") continue;
+    if (res.expiryDate && res.expiryDate < todayStr) continue;
     
     // Check prefix compatibility: if user typed a prefix, it must progressively match
     if (prefixPart && !res.prefix.toUpperCase().startsWith(prefixPart)) {

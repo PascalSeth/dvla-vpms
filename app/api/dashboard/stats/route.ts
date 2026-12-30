@@ -8,41 +8,62 @@ export async function GET(request: Request) {
 
     const whereBranch = branchId && branchId !== "ALL" ? { branchId } : {};
 
-    // 1. Core aggregate counts
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now);
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    // 1. Core aggregate counts via SQL GROUP BY & bounded 30-day window (no full-table load)
     const [
-      totalBookings,
-      approvedBookings,
-      pendingBookings,
-      pickedBookings,
-      rejectedBookings,
+      statusGroups,
+      classificationGroups,
       totalBranches,
       totalRegions,
       totalUsers,
       totalReservations,
       totalInvoices,
-      allBookings,
+      last30DaysBookings,
+      recentBookings,
+      samplePlates,
       allBranches,
       allRegions,
     ] = await Promise.all([
-      prisma.booking.count({ where: whereBranch }),
-      prisma.booking.count({ where: { ...whereBranch, status: "APPROVED" } }),
-      prisma.booking.count({ where: { ...whereBranch, status: "PENDING" } }),
-      prisma.booking.count({ where: { ...whereBranch, status: "PICKED" } }),
-      prisma.booking.count({ where: { ...whereBranch, status: "REJECTED" } }),
+      prisma.booking.groupBy({
+        by: ["status"],
+        where: whereBranch,
+        _count: { _all: true },
+      }),
+      prisma.booking.groupBy({
+        by: ["classification"],
+        where: whereBranch,
+        _count: { _all: true },
+      }),
       prisma.branch.count(),
       prisma.region.count(),
       prisma.user.count(),
       prisma.reservation.count({ where: whereBranch }),
       prisma.vrsInvoice.count({ where: whereBranch }),
-      // All bookings for classification, time-series, and sample plates
+      // Only timestamps & status from the last 30 days for trajectory charts
+      prisma.booking.findMany({
+        where: { ...whereBranch, createdAt: { gte: thirtyDaysAgo } },
+        select: { createdAt: true, status: true },
+      }),
+      // Only the 15 most recent bookings for the dashboard table
       prisma.booking.findMany({
         where: whereBranch,
         orderBy: { createdAt: "desc" },
+        take: 15,
         include: {
           branch: { include: { region: true } },
           vrsInvoice: true,
           reviewedBy: { select: { name: true } },
         },
+      }),
+      // Recent bookings with plates to pick representative sample plates per classification
+      prisma.booking.findMany({
+        where: { ...whereBranch, plate: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        select: { plate: true, classification: true },
       }),
       // Branches with booking counts
       prisma.branch.findMany({
@@ -67,52 +88,88 @@ export async function GET(request: Request) {
       }),
     ]);
 
+    const statusCountMap = new Map<string, number>();
+    let totalBookings = 0;
+    for (const g of statusGroups) {
+      statusCountMap.set(g.status, g._count._all);
+      totalBookings += g._count._all;
+    }
+    const approvedBookings = statusCountMap.get("APPROVED") || 0;
+    const pendingBookings = statusCountMap.get("PENDING") || 0;
+    const pickedBookings = statusCountMap.get("PICKED") || 0;
+    const rejectedBookings = statusCountMap.get("REJECTED") || 0;
+
     const safeTotal = totalBookings || 1;
     const approvedPct = Math.round((approvedBookings / safeTotal) * 100);
     const pendingPct = Math.round((pendingBookings / safeTotal) * 100);
     const pickedPct = Math.round((pickedBookings / safeTotal) * 100);
     const rejectedPct = Math.round((rejectedBookings / safeTotal) * 100);
 
-    // 2. Real classification breakdown & sample plates from DB
-    const privBookings = allBookings.filter(
-      (b) => (b.classification || "").toUpperCase() === "PRIVATE" || (!b.classification?.toUpperCase().includes("COMMERCIAL") && !b.classification?.toUpperCase().includes("GOV") && !b.classification?.toUpperCase().includes("ELEC"))
-    );
-    const commBookings = allBookings.filter((b) => (b.classification || "").toUpperCase().includes("COMMERCIAL"));
-    const govBookings = allBookings.filter(
-      (b) => (b.classification || "").toUpperCase().includes("GOV") || (b.plate || "").startsWith("GV")
-    );
-    const evBookings = allBookings.filter(
-      (b) => (b.classification || "").toUpperCase().includes("ELEC") || (b.plate || "").startsWith("EV")
-    );
+    // 2. Real classification breakdown from SQL GROUP BY + sample plates
+    let privCount = 0;
+    let commCount = 0;
+    let govCount = 0;
+    let evCount = 0;
+
+    for (const g of classificationGroups) {
+      const cls = (g.classification || "").toUpperCase();
+      const cnt = g._count._all;
+      if (cls.includes("COMMERCIAL")) commCount += cnt;
+      else if (cls.includes("GOV")) govCount += cnt;
+      else if (cls.includes("ELEC")) evCount += cnt;
+      else privCount += cnt;
+    }
 
     const classifications = {
       private: {
-        count: privBookings.length,
-        pct: Math.round((privBookings.length / safeTotal) * 100),
-        samplePlate: privBookings.find((b) => b.plate)?.plate || null,
+        count: privCount,
+        pct: Math.round((privCount / safeTotal) * 100),
+        samplePlate:
+          samplePlates.find(
+            (b) =>
+              (b.classification || "").toUpperCase() === "PRIVATE" ||
+              (!b.classification?.toUpperCase().includes("COMMERCIAL") &&
+                !b.classification?.toUpperCase().includes("GOV") &&
+                !b.classification?.toUpperCase().includes("ELEC"))
+          )?.plate || null,
       },
       commercial: {
-        count: commBookings.length,
-        pct: Math.round((commBookings.length / safeTotal) * 100),
-        samplePlate: commBookings.find((b) => b.plate)?.plate || null,
+        count: commCount,
+        pct: Math.round((commCount / safeTotal) * 100),
+        samplePlate:
+          samplePlates.find((b) => (b.classification || "").toUpperCase().includes("COMMERCIAL"))?.plate || null,
       },
       government: {
-        count: govBookings.length,
-        pct: Math.round((govBookings.length / safeTotal) * 100),
-        samplePlate: govBookings.find((b) => b.plate)?.plate || null,
+        count: govCount,
+        pct: Math.round((govCount / safeTotal) * 100),
+        samplePlate:
+          samplePlates.find(
+            (b) => (b.classification || "").toUpperCase().includes("GOV") || (b.plate || "").startsWith("GV")
+          )?.plate || null,
       },
       electric: {
-        count: evBookings.length,
-        pct: Math.round((evBookings.length / safeTotal) * 100),
-        samplePlate: evBookings.find((b) => b.plate)?.plate || null,
+        count: evCount,
+        pct: Math.round((evCount / safeTotal) * 100),
+        samplePlate:
+          samplePlates.find(
+            (b) => (b.classification || "").toUpperCase().includes("ELEC") || (b.plate || "").startsWith("EV")
+          )?.plate || null,
       },
     };
 
-    // 3. Time Series & Trajectory from real DB timestamps
-    const now = new Date();
-    
-    // Helper to format date key "YYYY-MM-DD"
+    // 3. Time Series & Trajectory from 30-day window
     const toDateKey = (d: Date) => d.toISOString().slice(0, 10);
+
+    // Pre-bucket last30DaysBookings in O(N) instead of filtering per day
+    const dayBucket = new Map<string, { count: number; approved: number; pending: number }>();
+    for (const b of last30DaysBookings) {
+      const key = toDateKey(new Date(b.createdAt));
+      const entry = dayBucket.get(key) || { count: 0, approved: 0, pending: 0 };
+      entry.count++;
+      if (b.status === "APPROVED") entry.approved++;
+      else if (b.status === "PENDING") entry.pending++;
+      dayBucket.set(key, entry);
+    }
 
     // Build 7-day buckets
     const days7 = [];
@@ -122,18 +179,15 @@ export async function GET(request: Request) {
       const key = toDateKey(d);
       const dayLabel = d.toLocaleDateString("en-GB", { weekday: "short" }).toUpperCase();
       const fullLabel = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-
-      const dayBookings = allBookings.filter((b) => toDateKey(new Date(b.createdAt)) === key);
-      const approved = dayBookings.filter((b) => b.status === "APPROVED").length;
-      const pending = dayBookings.filter((b) => b.status === "PENDING").length;
+      const stats = dayBucket.get(key) || { count: 0, approved: 0, pending: 0 };
 
       days7.push({
         date: key,
         dayLabel,
         fullLabel,
-        count: dayBookings.length,
-        approved,
-        pending,
+        count: stats.count,
+        approved: stats.approved,
+        pending: stats.pending,
       });
     }
 
@@ -144,12 +198,12 @@ export async function GET(request: Request) {
       d.setDate(d.getDate() - i);
       const key = toDateKey(d);
       const dayLabel = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      const stats = dayBucket.get(key) || { count: 0, approved: 0, pending: 0 };
 
-      const dayBookings = allBookings.filter((b) => toDateKey(new Date(b.createdAt)) === key);
       days30.push({
         date: key,
         dayLabel,
-        count: dayBookings.length,
+        count: stats.count,
       });
     }
 
@@ -169,11 +223,13 @@ export async function GET(request: Request) {
     // MoM Growth calculation (compare last 15 days vs previous 15 days)
     const midPoint = new Date(now);
     midPoint.setDate(midPoint.getDate() - 15);
-    const pastPoint = new Date(now);
-    pastPoint.setDate(pastPoint.getDate() - 30);
 
-    const recentHalf = allBookings.filter((b) => new Date(b.createdAt) >= midPoint).length;
-    const priorHalf = allBookings.filter((b) => new Date(b.createdAt) < midPoint && new Date(b.createdAt) >= pastPoint).length;
+    let recentHalf = 0;
+    let priorHalf = 0;
+    for (const b of last30DaysBookings) {
+      if (new Date(b.createdAt) >= midPoint) recentHalf++;
+      else priorHalf++;
+    }
     
     let momGrowthPct = 0;
     if (priorHalf === 0) {
@@ -254,7 +310,7 @@ export async function GET(request: Request) {
       },
       regionalHubs,
       branchPerformance,
-      recentBookings: allBookings.slice(0, 15),
+      recentBookings,
     });
   } catch (error: any) {
     console.error("Dashboard stats error:", error);

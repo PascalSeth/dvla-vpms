@@ -16,10 +16,17 @@ export async function GET(request: Request) {
       return NextResponse.json(invoice);
     }
 
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "200", 10) || 200));
+
     const invoices = await prisma.vrsInvoice.findMany({
       orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
     });
-    return NextResponse.json(invoices);
+    return NextResponse.json(invoices, {
+      headers: { "X-Page": String(page), "X-Limit": String(limit) },
+    });
   } catch (error) {
     console.error("Error fetching VRS invoices:", error);
     return NextResponse.json(

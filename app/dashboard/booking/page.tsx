@@ -9,6 +9,9 @@ import {
   Reservation,
 } from "../../../components/reservationsData";
 import { DigitalPlate, PlateCategory } from "@/components/DigitalPlate";
+import { prepareCertificateImage } from "@/lib/certificateOcr";
+import { DvlaCertificateExtraction } from "@/lib/dvlaCertificateSchema";
+import { CertificateVerificationModal } from "@/components/CertificateVerificationModal";
 import { TabAutocompleteInput } from "@/components/TabAutocompleteInput";
 import {
   VehicleModel,
@@ -768,6 +771,9 @@ function BookingDeskContent() {
   const [oldOwnerPhone, setOldOwnerPhone] = useState("");
   const [oldOwnerAddr, setOldOwnerAddr] = useState("");
   const [oldOwnerCustom, setOldOwnerCustom] = useState("");
+  const [customFieldValues, setCustomFieldValues] = useState<
+    Record<string, string>
+  >({});
   const [showExtraPhone, setShowExtraPhone] = useState(false);
   const [showExtraAddr, setShowExtraAddr] = useState(false);
   const [showExtraCustom, setShowExtraCustom] = useState(false);
@@ -1308,6 +1314,264 @@ function BookingDeskContent() {
 
   /* ── Reservations State ── */
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [reservationAuthInput, setReservationAuthInput] = useState("");
+
+  /* ── Vehicle Certificate OCR Scanner State (Canonical Ghana DVLA v1.0 + DeepSeek Vision) ── */
+  const [isScanningCert, setIsScanningCert] = useState(false);
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
+  const [scanSummary, setScanSummary] = useState<string | null>(null);
+  const [scanWarning, setScanWarning] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [lastScanFile, setLastScanFile] = useState<File | null>(null);
+  const [scanRotation, setScanRotation] = useState<number>(0);
+  const [pendingVerification, setPendingVerification] = useState<{
+    imageDataUrl: string;
+    extraction: DvlaCertificateExtraction;
+    engineLabel: string;
+  } | null>(null);
+
+  const applyVerifiedExtraction = async (ext: DvlaCertificateExtraction, engineLabel: string) => {
+    const isAllowed = (fullKey: string) =>
+      ext.field_confidence[fullKey]?.status !== "rejected";
+
+    let filledCount = 0;
+    const vd = ext.vehicle_description;
+    const avd = ext.additional_vehicle_details;
+    const rop = ext.registered_owner_particulars;
+    const ros = ext.registered_owner_seller;
+    const nob = ext.new_owner_buyer;
+
+    if (vd.vehicle_registration_number && isAllowed("vehicle_description.vehicle_registration_number")) {
+      setRegNo(vd.vehicle_registration_number.toUpperCase()); filledCount++;
+    }
+    if (vd.chassis_number_or_vin && isAllowed("vehicle_description.chassis_number_or_vin")) {
+      setChassisNo(vd.chassis_number_or_vin.toUpperCase()); filledCount++;
+    }
+
+    const scannedMake =
+      vd.make && isAllowed("vehicle_description.make") ? vd.make.trim().toUpperCase() : "";
+    const scannedModel =
+      vd.model_name_or_number && isAllowed("vehicle_description.model_name_or_number")
+        ? vd.model_name_or_number.trim().toUpperCase()
+        : "";
+
+    if (scannedMake) { setMake(scannedMake); filledCount++; }
+    if (scannedModel) { setModel(scannedModel); filledCount++; }
+
+    // Normalize scanned body type & fuel type
+    let resolvedBodyType = "";
+    if (vd.body_type_or_style && isAllowed("vehicle_description.body_type_or_style")) {
+      const bt = vd.body_type_or_style.toUpperCase();
+      if (bt.includes("WAGON") || bt.includes("SUV")) resolvedBodyType = "SUV / Station Wagon";
+      else if (bt.includes("PICKUP") || bt.includes("TRUCK")) resolvedBodyType = "Pickup / Truck";
+      else if (bt.includes("SALOON") || bt.includes("SEDAN")) resolvedBodyType = "Saloon";
+      else if (bt.includes("HATCH")) resolvedBodyType = "Hatchback";
+      else if (bt.includes("BUS")) resolvedBodyType = "Bus";
+      else resolvedBodyType = vd.body_type_or_style;
+    }
+
+    let resolvedFuelType = "";
+    if (avd.fuel_type && isAllowed("additional_vehicle_details.fuel_type")) {
+      const ft = avd.fuel_type.toUpperCase();
+      if (["PETROL", "DIESEL", "ELECTRIC", "HYBRID"].includes(ft)) resolvedFuelType = ft;
+    }
+
+    const scannedYear =
+      avd.year_manufactured && isAllowed("additional_vehicle_details.year_manufactured")
+        ? avd.year_manufactured
+        : "";
+    const scannedCC =
+      avd.engine_capacity_cc && isAllowed("additional_vehicle_details.engine_capacity_cc")
+        ? avd.engine_capacity_cc
+        : "";
+    const scannedCyl =
+      avd.number_of_cylinders && isAllowed("additional_vehicle_details.number_of_cylinders")
+        ? avd.number_of_cylinders
+        : "";
+
+    // Preset matching: if Make + Model matches a preset, auto-fill specs; otherwise add & save to DB!
+    let presetNote = "";
+    if (scannedMake && scannedModel) {
+      const catalog = dbVehicles.length > 0 ? dbVehicles : VEHICLE_CATALOG;
+      const matchedPreset = catalog.find(
+        (v) =>
+          v.make.trim().toUpperCase() === scannedMake &&
+          v.model.trim().toUpperCase() === scannedModel
+      );
+
+      if (matchedPreset) {
+        setBodyType(resolvedBodyType || matchedPreset.bodyType);
+        setEngineCC(scannedCC || matchedPreset.engineCC);
+        setCylinders(scannedCyl || matchedPreset.cylinders);
+        setFuelType(resolvedFuelType || matchedPreset.fuelType);
+        setNetWeight(matchedPreset.netWeight);
+        setGrossWeight(matchedPreset.grossWeight);
+        setTyreFW(matchedPreset.tyreW);
+        setTyreFD(matchedPreset.tyreDia);
+        setTyreRW(matchedPreset.tyreW);
+        setTyreRD(matchedPreset.tyreDia);
+        presetNote = ` • Matched preset ${matchedPreset.make} ${matchedPreset.model}`;
+        filledCount += 4;
+      } else {
+        if (resolvedBodyType) { setBodyType(resolvedBodyType); filledCount++; }
+        if (scannedCC) { setEngineCC(scannedCC); filledCount++; }
+        if (scannedCyl) { setCylinders(scannedCyl); filledCount++; }
+        if (resolvedFuelType) { setFuelType(resolvedFuelType); filledCount++; }
+
+        // Auto-save new vehicle model preset to DB
+        try {
+          const saveRes = await fetch("/api/vehicles", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              make: scannedMake,
+              model: scannedModel,
+              year: scannedYear || "2024",
+              bodyType: resolvedBodyType || "Saloon",
+              engineCC: scannedCC || "2000",
+              cylinders: scannedCyl || "4",
+              fuelType: resolvedFuelType || "PETROL",
+              netWeight: "1500",
+              grossWeight: "2000",
+              isCustom: true,
+              userId: sessionUser?.id || undefined,
+            }),
+          });
+          if (saveRes.ok) {
+            fetchDbVehicles();
+            presetNote = ` • Saved new model ${scannedMake} ${scannedModel} to DB`;
+          }
+        } catch {}
+      }
+    } else {
+      if (resolvedBodyType) { setBodyType(resolvedBodyType); filledCount++; }
+      if (scannedCC) { setEngineCC(scannedCC); filledCount++; }
+      if (scannedCyl) { setCylinders(scannedCyl); filledCount++; }
+      if (resolvedFuelType) { setFuelType(resolvedFuelType); filledCount++; }
+    }
+
+    if (scannedYear) { setYear(scannedYear); filledCount++; }
+    if (vd.use && isAllowed("vehicle_description.use")) {
+      const cls = vd.use.toUpperCase();
+      const matchCat = activeCategories.find(
+        (c) => c.id.toUpperCase() === cls || c.label.toUpperCase().includes(cls)
+      );
+      if (matchCat) { setClassification(matchCat.id); filledCount++; }
+    }
+
+    // Owner mapping:
+    // Page 2 "Particulars of Registered Owner(s)" = Old / Current Owner
+    // Page 3 "To be completed by Registered Owner (Seller)" ("NAME OF BUYER") = New Owner / Transferee
+    const regOwnerName =
+      rop.full_name && isAllowed("registered_owner_particulars.full_name")
+        ? rop.full_name.toUpperCase()
+        : "";
+    const regOwnerPhone =
+      rop.telephone_number && isAllowed("registered_owner_particulars.telephone_number")
+        ? rop.telephone_number
+        : "";
+    const regOwnerAddr = (
+      (rop.residential_location_address && isAllowed("registered_owner_particulars.residential_location_address")
+        ? rop.residential_location_address
+        : "") ||
+      (rop.postal_address && isAllowed("registered_owner_particulars.postal_address")
+        ? rop.postal_address
+        : "")
+    ).toUpperCase();
+
+    const buyerName =
+      ros.name_of_buyer && isAllowed("registered_owner_seller.name_of_buyer")
+        ? ros.name_of_buyer.toUpperCase()
+        : "";
+    const buyerPhone =
+      nob.telephone_number && isAllowed("new_owner_buyer.telephone_number")
+        ? nob.telephone_number
+        : "";
+    const buyerAddr = (
+      (ros.residential_location_address && isAllowed("registered_owner_seller.residential_location_address")
+        ? ros.residential_location_address
+        : "") ||
+      (ros.postal_address && isAllowed("registered_owner_seller.postal_address")
+        ? ros.postal_address
+        : "")
+    ).toUpperCase();
+
+    if (isTransfer || buyerName) {
+      // Page 2 -> Previous / Old Owner
+      if (regOwnerName) { setOldOwnerName(regOwnerName); filledCount++; }
+      if (regOwnerPhone) { setOldOwnerPhone(regOwnerPhone); filledCount++; }
+      if (regOwnerAddr) { setOldOwnerAddr(regOwnerAddr); filledCount++; }
+      // Page 3 -> New Owner (Transferee)
+      if (buyerName) { setOwnerName(buyerName); filledCount++; }
+      if (buyerPhone) { setPhone(buyerPhone); filledCount++; }
+      if (buyerAddr) { setAddress(buyerAddr); filledCount++; }
+    } else {
+      // Standard booking: Page 2 -> Owner
+      if (regOwnerName) { setOwnerName(regOwnerName); filledCount++; }
+      if (regOwnerPhone) { setPhone(regOwnerPhone); filledCount++; }
+      if (regOwnerAddr) { setAddress(regOwnerAddr); filledCount++; }
+    }
+
+    if (ext.warnings.length > 0) {
+      setScanWarning(ext.warnings.join(" • "));
+    }
+
+    setScanSummary(
+      `Applied ${filledCount} verified field${filledCount === 1 ? "" : "s"} (${engineLabel})${presetNote}.`
+    );
+    setPendingVerification(null);
+  };
+
+  const runCertificateOcr = async (file: File, rotationDeg: number) => {
+    setIsScanningCert(true);
+    setScanProgress(null);
+    setScanError(null);
+    setScanWarning(null);
+    setScanSummary(null);
+
+    try {
+      const { dataUrl, mimeType } = await prepareCertificateImage(file, rotationDeg, false);
+      const res = await fetch("/api/ocr/vehicle-certificate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: dataUrl, mimeType }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok || !payload?.success || !payload?.data) {
+        setScanError(payload?.error || "Could not scan certificate with DeepSeek.");
+        return;
+      }
+
+      // Open Side-by-Side Verification Modal (Section H)
+      setPendingVerification({
+        imageDataUrl: dataUrl,
+        extraction: payload.data as DvlaCertificateExtraction,
+        engineLabel: payload.engine || "DeepSeek Vision (v1.0)",
+      });
+    } catch (err: any) {
+      setScanError(err?.message || "Failed to scan certificate image.");
+    } finally {
+      setIsScanningCert(false);
+      setScanProgress(null);
+    }
+  };
+
+  const handleCertificateScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setLastScanFile(file);
+    setScanRotation(0);
+    await runCertificateOcr(file, 0);
+  };
+
+  const handleRotateAndRescan = async () => {
+    if (!lastScanFile || isScanningCert) return;
+    const nextRot = (scanRotation + 90) % 360;
+    setScanRotation(nextRot);
+    await runCertificateOcr(lastScanFile, nextRot);
+  };
 
   useEffect(() => {
     async function loadReservations() {
@@ -1463,12 +1727,10 @@ function BookingDeskContent() {
     : true;
 
   // Custom fields for the selected service
-  const activeCustomFields = activeServiceDef?.customFields || [];
-
-  // Custom field values state
-  const [customFieldValues, setCustomFieldValues] = useState<
-    Record<string, string>
-  >({});
+  const activeCustomFields = useMemo(
+    () => activeServiceDef?.customFields || [],
+    [activeServiceDef]
+  );
 
   // Identify if the active Service Type explicitly configured a Regular Registration Number custom field
   const regularPlateCustomField = useMemo(() => {
@@ -1931,7 +2193,7 @@ function BookingDeskContent() {
             if (match) {
               isAlreadyBooked = true;
               setAlreadyBookedError(
-                `⚠️ Notice: VRS Invoice #${invoice.invoiceNo} has ALREADY been booked in system (Booking #${match.id} — ${match.owner}).`,
+                `⚠️ Notice: VRS Invoice #${invoice.invoiceNo} has ALREADY been booked in system (${match.owner}).`,
               );
             }
           }
@@ -2028,6 +2290,13 @@ function BookingDeskContent() {
 
     const activeRes = checkPlateReservation(regNo, reservations);
     if (activeRes) {
+      if (reservationAuthInput.trim().toUpperCase() !== activeRes.authRef.trim().toUpperCase()) {
+        setActiveTab(1);
+        alert(
+          `⚠️ Reserved Plate: This plate is reserved for ${activeRes.holder}. Please enter the valid Authorization Reference to unlock it.`
+        );
+        return;
+      }
       const updated = reservations.map((r) => {
         if (r.id === activeRes.id) {
           return {
@@ -2070,6 +2339,8 @@ function BookingDeskContent() {
           supervisor: supervisor.trim().toUpperCase() || undefined,
           supervisorId: selectedSupervisorId || undefined,
           vrsInvoiceNo: vrsInvoiceNo.trim().toUpperCase() || undefined,
+          reservationId: activeRes?.id || undefined,
+          reservationAuthRef: activeRes ? reservationAuthInput.trim().toUpperCase() : undefined,
           make: make.trim().toUpperCase() || undefined,
           model: model.trim().toUpperCase() || undefined,
           yearModel: year.trim() || undefined,
@@ -2413,6 +2684,95 @@ function BookingDeskContent() {
                     missing={missingFieldsTab1.length}
                     attempted={attemptedTabs[1]}
                   />
+
+                  {/* ── Mobile & Desktop Vehicle Certificate OCR Scanner ── */}
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-emerald-950">
+                            Scan Vehicle Certificate (OCR)
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                            Auto-Fill
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                          Snap or upload a photo of the DVLA vehicle certificate (works sideways, upside down, or on mobile) to fill owner &amp; vehicle details automatically.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className={`px-3 py-1.5 rounded-lg bg-[#103014] hover:bg-emerald-900 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
+                          <span>📷</span>
+                          <span>
+                            {isScanningCert
+                              ? scanProgress !== null
+                                ? `Scanning ${scanProgress}%...`
+                                : "Scanning..."
+                              : "Take Photo"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            onChange={handleCertificateScan}
+                            disabled={isScanningCert}
+                            className="hidden"
+                          />
+                        </label>
+                        <label className={`px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
+                          <span>📄</span>
+                          <span>Upload Image</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleCertificateScan}
+                            disabled={isScanningCert}
+                            className="hidden"
+                          />
+                        </label>
+                        {lastScanFile && (
+                          <button
+                            type="button"
+                            onClick={handleRotateAndRescan}
+                            disabled={isScanningCert}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                            title="Rotate photo 90° and scan again"
+                          >
+                            ↻ Rotate 90°
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {scanSummary && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-emerald-100/80 border border-emerald-300 text-emerald-900 text-[11px] font-semibold flex items-center justify-between gap-2">
+                        <span>✓ {scanSummary}</span>
+                        <button type="button" onClick={() => setScanSummary(null)} className="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer">✕</button>
+                      </div>
+                    )}
+                    {scanWarning && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-medium">
+                        ⚠️ {scanWarning}
+                      </div>
+                    )}
+                    {scanError && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium">
+                        ✕ {scanError}
+                      </div>
+                    )}
+                  </div>
+
+                  {pendingVerification && (
+                    <CertificateVerificationModal
+                      imageDataUrl={pendingVerification.imageDataUrl}
+                      extraction={pendingVerification.extraction}
+                      onClose={() => setPendingVerification(null)}
+                      onApply={(verified) =>
+                        applyVerifiedExtraction(verified, pendingVerification.engineLabel)
+                      }
+                    />
+                  )}
                   <section>
                     <SectionHeading title="Registration details" />
                     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -2505,8 +2865,44 @@ function BookingDeskContent() {
                               className={INPUT + " font-mono font-bold"}
                             />
                             {activeReservation && (
-                              <div className="mt-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
-                                Reserved: {activeReservation.holder} ({activeReservation.authRef})
+                              <div className="mt-1.5 px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold">Reserved:</span> {activeReservation.holder}
+                                    {activeReservation.holderPhone ? ` · ${activeReservation.holderPhone}` : ""}
+                                    <span className="ml-1.5 text-[10px] text-amber-700">
+                                      [{Math.max(0, activeReservation.totalCount - activeReservation.claimedCount)} of {activeReservation.totalCount} left]
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOwnerName(activeReservation.holder.toUpperCase());
+                                      if (activeReservation.holderPhone) setPhone(activeReservation.holderPhone);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition cursor-pointer shrink-0"
+                                  >
+                                    Fill Owner Details
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={reservationAuthInput}
+                                    onChange={(e) => setReservationAuthInput(e.target.value.toUpperCase())}
+                                    placeholder="Enter Authorization Reference to unlock plate"
+                                    className="flex-1 px-2.5 py-1 rounded border border-amber-300 bg-white text-slate-900 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                  />
+                                  {reservationAuthInput.trim().toUpperCase() === activeReservation.authRef.trim().toUpperCase() ? (
+                                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded shrink-0">
+                                      Verified ✓
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1 rounded shrink-0">
+                                      Required
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             )}
                           </Field>
@@ -2573,8 +2969,44 @@ function BookingDeskContent() {
                               className={INPUT + " font-mono font-bold"}
                             />
                             {activeReservation && (
-                              <div className="mt-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
-                                Reserved: {activeReservation.holder} ({activeReservation.authRef})
+                              <div className="mt-1.5 px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold">Reserved:</span> {activeReservation.holder}
+                                    {activeReservation.holderPhone ? ` · ${activeReservation.holderPhone}` : ""}
+                                    <span className="ml-1.5 text-[10px] text-amber-700">
+                                      [{Math.max(0, activeReservation.totalCount - activeReservation.claimedCount)} of {activeReservation.totalCount} left]
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOwnerName(activeReservation.holder.toUpperCase());
+                                      if (activeReservation.holderPhone) setPhone(activeReservation.holderPhone);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition cursor-pointer shrink-0"
+                                  >
+                                    Fill Owner Details
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={reservationAuthInput}
+                                    onChange={(e) => setReservationAuthInput(e.target.value.toUpperCase())}
+                                    placeholder="Enter Authorization Reference to unlock plate"
+                                    className="flex-1 px-2.5 py-1 rounded border border-amber-300 bg-white text-slate-900 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                  />
+                                  {reservationAuthInput.trim().toUpperCase() === activeReservation.authRef.trim().toUpperCase() ? (
+                                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded shrink-0">
+                                      Verified ✓
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1 rounded shrink-0">
+                                      Required
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             )}
                           </Field>

@@ -137,7 +137,6 @@ interface ColumnOption {
 }
 
 const EXPORT_COLUMNS: ColumnOption[] = [
-  { key: "id", label: "Booking ID", category: "General", getValue: (b) => b.id },
   { key: "date", label: "Filing Date", category: "General", getValue: (b) => formatReportDate(b.date, b.createdAt) },
   { key: "status", label: "Booking Status", category: "General", getValue: (b) => b.status.toUpperCase() },
   { key: "type", label: "Booking / Service Type", category: "General", getValue: (b) => normalizeServiceType(b.type) },
@@ -739,7 +738,6 @@ export default function ReportsPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
                     <tr>
-                      <th className="py-3 px-4">Booking ID</th>
                       <th className="py-3 px-4">Filing Date</th>
                       <th className="py-3 px-4">Service Type</th>
                       <th className="py-3 px-4">Owner &amp; Vehicle</th>
@@ -751,7 +749,6 @@ export default function ReportsPage() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredBookings.map((b) => (
                       <tr key={b.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">#{b.id}</td>
                         <td className="py-3 px-4 font-mono text-slate-500 font-medium">{formatReportDate(b.date, b.createdAt)}</td>
                         <td className="py-3 px-4 font-medium text-slate-800">
                           {normalizeServiceType(b.type)}

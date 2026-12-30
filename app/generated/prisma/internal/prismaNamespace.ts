@@ -1488,6 +1488,7 @@ export const ReservationScalarFieldEnum = {
   prefix: 'prefix',
   year: 'year',
   holder: 'holder',
+  holderPhone: 'holderPhone',
   authRef: 'authRef',
   expiryDate: 'expiryDate',
   status: 'status',

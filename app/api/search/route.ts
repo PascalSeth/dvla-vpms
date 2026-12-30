@@ -52,7 +52,6 @@ export async function GET(request: Request) {
       prisma.booking.findMany({
         where: {
           OR: [
-            { id: { contains: q, mode: "insensitive" } },
             { owner: { contains: q, mode: "insensitive" } },
             { plate: { contains: q, mode: "insensitive" } },
             { vehicle: { contains: q, mode: "insensitive" } },
@@ -149,7 +148,7 @@ export async function GET(request: Request) {
           chassis: b.vrsInvoice?.chassisNo || "N/A",
           category: b.classification,
           status: b.status === "PICKED" ? "Picked" : b.status === "APPROVED" ? "Approved" : "Pending",
-          source: `Booking #${b.id}`,
+          source: `Booking (${b.owner})`,
           href: `/dashboard/plates?q=${encodeURIComponent(b.plate)}`,
         });
       }

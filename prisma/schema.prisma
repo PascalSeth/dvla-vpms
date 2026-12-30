@@ -137,6 +137,7 @@ model Reservation {
   prefix       String
   year         String
   holder       String
+  holderPhone  String?
   authRef      String
   expiryDate   String
   status       ReservationStatus @default(ACTIVE)
@@ -155,6 +156,8 @@ model Reservation {
   bookings     Booking[]
 
   @@index([branchId])
+  @@index([branchId, createdAt(sort: Desc)])
+  @@index([branchId, status])
   @@index([createdById])
   @@index([authRef])
   @@index([status])
@@ -206,6 +209,7 @@ model VrsInvoice {
   bookings       Booking[]
 
   @@index([branchId])
+  @@index([branchId, createdAt(sort: Desc)])
   @@index([createdById])
   @@index([regNo])
   @@index([chassisNo])
@@ -272,7 +276,7 @@ model Booking {
   branchId       String?
   branch         Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
-  vrsInvoiceId   String?
+  vrsInvoiceId   String?       @unique
   vrsInvoice     VrsInvoice?   @relation(fields: [vrsInvoiceId], references: [id], onDelete: SetNull)
 
   reservationId  String?
@@ -294,8 +298,12 @@ model Booking {
   pickups        PickupRegistration[]
 
   @@index([branchId])
+  @@index([branchId, createdAt(sort: Desc)])
+  @@index([branchId, status])
+  @@index([status, createdAt(sort: Desc)])
   @@index([createdById])
   @@index([reviewedById])
+  @@index([reservationId])
   @@index([status])
   @@index([plate])
   @@index([chassisNo])
@@ -338,6 +346,9 @@ model PickupRegistration {
   updatedAt      DateTime     @updatedAt
 
   @@index([branchId])
+  @@index([branchId, createdAt(sort: Desc)])
+  @@index([branchId, status])
+  @@index([status, createdAt(sort: Desc)])
   @@index([bookingId])
   @@index([registeredById])
   @@index([handedOverById])
@@ -367,8 +378,11 @@ model AuditLog {
   createdAt     DateTime @default(now())
 
   @@index([branchId])
+  @@index([branchId, createdAt(sort: Desc)])
   @@index([performedById])
+  @@index([performedById, createdAt(sort: Desc)])
   @@index([action])
+  @@index([action, createdAt(sort: Desc)])
   @@index([entity, entityId])
   @@index([createdAt])
 }

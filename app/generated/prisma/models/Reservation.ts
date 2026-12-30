@@ -49,6 +49,7 @@ export type ReservationMinAggregateOutputType = {
   prefix: string | null
   year: string | null
   holder: string | null
+  holderPhone: string | null
   authRef: string | null
   expiryDate: string | null
   status: $Enums.ReservationStatus | null
@@ -69,6 +70,7 @@ export type ReservationMaxAggregateOutputType = {
   prefix: string | null
   year: string | null
   holder: string | null
+  holderPhone: string | null
   authRef: string | null
   expiryDate: string | null
   status: $Enums.ReservationStatus | null
@@ -89,6 +91,7 @@ export type ReservationCountAggregateOutputType = {
   prefix: number
   year: number
   holder: number
+  holderPhone: number
   authRef: number
   expiryDate: number
   status: number
@@ -125,6 +128,7 @@ export type ReservationMinAggregateInputType = {
   prefix?: true
   year?: true
   holder?: true
+  holderPhone?: true
   authRef?: true
   expiryDate?: true
   status?: true
@@ -145,6 +149,7 @@ export type ReservationMaxAggregateInputType = {
   prefix?: true
   year?: true
   holder?: true
+  holderPhone?: true
   authRef?: true
   expiryDate?: true
   status?: true
@@ -165,6 +170,7 @@ export type ReservationCountAggregateInputType = {
   prefix?: true
   year?: true
   holder?: true
+  holderPhone?: true
   authRef?: true
   expiryDate?: true
   status?: true
@@ -272,6 +278,7 @@ export type ReservationGroupByOutputType = {
   prefix: string
   year: string
   holder: string
+  holderPhone: string | null
   authRef: string
   expiryDate: string
   status: $Enums.ReservationStatus
@@ -315,6 +322,7 @@ export type ReservationWhereInput = {
   prefix?: Prisma.StringFilter<"Reservation"> | string
   year?: Prisma.StringFilter<"Reservation"> | string
   holder?: Prisma.StringFilter<"Reservation"> | string
+  holderPhone?: Prisma.StringNullableFilter<"Reservation"> | string | null
   authRef?: Prisma.StringFilter<"Reservation"> | string
   expiryDate?: Prisma.StringFilter<"Reservation"> | string
   status?: Prisma.EnumReservationStatusFilter<"Reservation"> | $Enums.ReservationStatus
@@ -338,6 +346,7 @@ export type ReservationOrderByWithRelationInput = {
   prefix?: Prisma.SortOrder
   year?: Prisma.SortOrder
   holder?: Prisma.SortOrder
+  holderPhone?: Prisma.SortOrderInput | Prisma.SortOrder
   authRef?: Prisma.SortOrder
   expiryDate?: Prisma.SortOrder
   status?: Prisma.SortOrder
@@ -364,6 +373,7 @@ export type ReservationWhereUniqueInput = Prisma.AtLeast<{
   prefix?: Prisma.StringFilter<"Reservation"> | string
   year?: Prisma.StringFilter<"Reservation"> | string
   holder?: Prisma.StringFilter<"Reservation"> | string
+  holderPhone?: Prisma.StringNullableFilter<"Reservation"> | string | null
   authRef?: Prisma.StringFilter<"Reservation"> | string
   expiryDate?: Prisma.StringFilter<"Reservation"> | string
   status?: Prisma.EnumReservationStatusFilter<"Reservation"> | $Enums.ReservationStatus
@@ -387,6 +397,7 @@ export type ReservationOrderByWithAggregationInput = {
   prefix?: Prisma.SortOrder
   year?: Prisma.SortOrder
   holder?: Prisma.SortOrder
+  holderPhone?: Prisma.SortOrderInput | Prisma.SortOrder
   authRef?: Prisma.SortOrder
   expiryDate?: Prisma.SortOrder
   status?: Prisma.SortOrder
@@ -415,6 +426,7 @@ export type ReservationScalarWhereWithAggregatesInput = {
   prefix?: Prisma.StringWithAggregatesFilter<"Reservation"> | string
   year?: Prisma.StringWithAggregatesFilter<"Reservation"> | string
   holder?: Prisma.StringWithAggregatesFilter<"Reservation"> | string
+  holderPhone?: Prisma.StringNullableWithAggregatesFilter<"Reservation"> | string | null
   authRef?: Prisma.StringWithAggregatesFilter<"Reservation"> | string
   expiryDate?: Prisma.StringWithAggregatesFilter<"Reservation"> | string
   status?: Prisma.EnumReservationStatusWithAggregatesFilter<"Reservation"> | $Enums.ReservationStatus
@@ -435,6 +447,7 @@ export type ReservationCreateInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -456,6 +469,7 @@ export type ReservationUncheckedCreateInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -477,6 +491,7 @@ export type ReservationUpdateInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -498,6 +513,7 @@ export type ReservationUncheckedUpdateInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -519,6 +535,7 @@ export type ReservationCreateManyInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -539,6 +556,7 @@ export type ReservationUpdateManyMutationInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -557,6 +575,7 @@ export type ReservationUncheckedUpdateManyInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -587,6 +606,7 @@ export type ReservationCountOrderByAggregateInput = {
   prefix?: Prisma.SortOrder
   year?: Prisma.SortOrder
   holder?: Prisma.SortOrder
+  holderPhone?: Prisma.SortOrder
   authRef?: Prisma.SortOrder
   expiryDate?: Prisma.SortOrder
   status?: Prisma.SortOrder
@@ -614,6 +634,7 @@ export type ReservationMaxOrderByAggregateInput = {
   prefix?: Prisma.SortOrder
   year?: Prisma.SortOrder
   holder?: Prisma.SortOrder
+  holderPhone?: Prisma.SortOrder
   authRef?: Prisma.SortOrder
   expiryDate?: Prisma.SortOrder
   status?: Prisma.SortOrder
@@ -634,6 +655,7 @@ export type ReservationMinOrderByAggregateInput = {
   prefix?: Prisma.SortOrder
   year?: Prisma.SortOrder
   holder?: Prisma.SortOrder
+  holderPhone?: Prisma.SortOrder
   authRef?: Prisma.SortOrder
   expiryDate?: Prisma.SortOrder
   status?: Prisma.SortOrder
@@ -786,6 +808,7 @@ export type ReservationCreateWithoutBranchInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -806,6 +829,7 @@ export type ReservationUncheckedCreateWithoutBranchInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -855,6 +879,7 @@ export type ReservationScalarWhereInput = {
   prefix?: Prisma.StringFilter<"Reservation"> | string
   year?: Prisma.StringFilter<"Reservation"> | string
   holder?: Prisma.StringFilter<"Reservation"> | string
+  holderPhone?: Prisma.StringNullableFilter<"Reservation"> | string | null
   authRef?: Prisma.StringFilter<"Reservation"> | string
   expiryDate?: Prisma.StringFilter<"Reservation"> | string
   status?: Prisma.EnumReservationStatusFilter<"Reservation"> | $Enums.ReservationStatus
@@ -875,6 +900,7 @@ export type ReservationCreateWithoutCreatedByInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -895,6 +921,7 @@ export type ReservationUncheckedCreateWithoutCreatedByInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -941,6 +968,7 @@ export type ReservationCreateWithoutBookingsInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -961,6 +989,7 @@ export type ReservationUncheckedCreateWithoutBookingsInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -997,6 +1026,7 @@ export type ReservationUpdateWithoutBookingsInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1017,6 +1047,7 @@ export type ReservationUncheckedUpdateWithoutBookingsInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1037,6 +1068,7 @@ export type ReservationCreateManyBranchInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -1056,6 +1088,7 @@ export type ReservationUpdateWithoutBranchInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1076,6 +1109,7 @@ export type ReservationUncheckedUpdateWithoutBranchInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1096,6 +1130,7 @@ export type ReservationUncheckedUpdateManyWithoutBranchInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1115,6 +1150,7 @@ export type ReservationCreateManyCreatedByInput = {
   prefix: string
   year: string
   holder: string
+  holderPhone?: string | null
   authRef: string
   expiryDate: string
   status?: $Enums.ReservationStatus
@@ -1134,6 +1170,7 @@ export type ReservationUpdateWithoutCreatedByInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1154,6 +1191,7 @@ export type ReservationUncheckedUpdateWithoutCreatedByInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1174,6 +1212,7 @@ export type ReservationUncheckedUpdateManyWithoutCreatedByInput = {
   prefix?: Prisma.StringFieldUpdateOperationsInput | string
   year?: Prisma.StringFieldUpdateOperationsInput | string
   holder?: Prisma.StringFieldUpdateOperationsInput | string
+  holderPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   authRef?: Prisma.StringFieldUpdateOperationsInput | string
   expiryDate?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumReservationStatusFieldUpdateOperationsInput | $Enums.ReservationStatus
@@ -1224,6 +1263,7 @@ export type ReservationSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   prefix?: boolean
   year?: boolean
   holder?: boolean
+  holderPhone?: boolean
   authRef?: boolean
   expiryDate?: boolean
   status?: boolean
@@ -1248,6 +1288,7 @@ export type ReservationSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   prefix?: boolean
   year?: boolean
   holder?: boolean
+  holderPhone?: boolean
   authRef?: boolean
   expiryDate?: boolean
   status?: boolean
@@ -1270,6 +1311,7 @@ export type ReservationSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   prefix?: boolean
   year?: boolean
   holder?: boolean
+  holderPhone?: boolean
   authRef?: boolean
   expiryDate?: boolean
   status?: boolean
@@ -1292,6 +1334,7 @@ export type ReservationSelectScalar = {
   prefix?: boolean
   year?: boolean
   holder?: boolean
+  holderPhone?: boolean
   authRef?: boolean
   expiryDate?: boolean
   status?: boolean
@@ -1303,7 +1346,7 @@ export type ReservationSelectScalar = {
   updatedAt?: boolean
 }
 
-export type ReservationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "type" | "platePattern" | "rangeStart" | "rangeEnd" | "prefix" | "year" | "holder" | "authRef" | "expiryDate" | "status" | "claimedCount" | "totalCount" | "branchId" | "createdById" | "createdAt" | "updatedAt", ExtArgs["result"]["reservation"]>
+export type ReservationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "type" | "platePattern" | "rangeStart" | "rangeEnd" | "prefix" | "year" | "holder" | "holderPhone" | "authRef" | "expiryDate" | "status" | "claimedCount" | "totalCount" | "branchId" | "createdById" | "createdAt" | "updatedAt", ExtArgs["result"]["reservation"]>
 export type ReservationInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   branch?: boolean | Prisma.Reservation$branchArgs<ExtArgs>
   createdBy?: boolean | Prisma.Reservation$createdByArgs<ExtArgs>
@@ -1335,6 +1378,7 @@ export type $ReservationPayload<ExtArgs extends runtime.Types.Extensions.Interna
     prefix: string
     year: string
     holder: string
+    holderPhone: string | null
     authRef: string
     expiryDate: string
     status: $Enums.ReservationStatus
@@ -1778,6 +1822,7 @@ export interface ReservationFieldRefs {
   readonly prefix: Prisma.FieldRef<"Reservation", 'String'>
   readonly year: Prisma.FieldRef<"Reservation", 'String'>
   readonly holder: Prisma.FieldRef<"Reservation", 'String'>
+  readonly holderPhone: Prisma.FieldRef<"Reservation", 'String'>
   readonly authRef: Prisma.FieldRef<"Reservation", 'String'>
   readonly expiryDate: Prisma.FieldRef<"Reservation", 'String'>
   readonly status: Prisma.FieldRef<"Reservation", 'ReservationStatus'>

@@ -96,15 +96,24 @@ export default function ReservedPlatesPage() {
     return () => window.removeEventListener("popstate", readQueryParam);
   }, []);
 
+  const defaultExpiry = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 2);
+    return d.toISOString().split("T")[0];
+  };
+
   // Form State for new reservation
   const [resType, setResType] = useState<"Single" | "Range">("Range");
   const [resPlate, setResPlate] = useState("");
   const [resRangeStart, setResRangeStart] = useState("");
   const [resRangeEnd, setResRangeEnd] = useState("");
   const [resPrefix, setResPrefix] = useState("AD");
-  const [resYear, setResYear] = useState("26");
+  const [resYear, setResYear] = useState(String(new Date().getFullYear()).slice(-2));
   const [resHolder, setResHolder] = useState("");
+  const [resHolderPhone, setResHolderPhone] = useState("");
   const [resAuthRef, setResAuthRef] = useState("");
+  const [resExpiryDate, setResExpiryDate] = useState(defaultExpiry);
+  const [editingRes, setEditingRes] = useState<Reservation | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -133,10 +142,7 @@ export default function ReservedPlatesPage() {
     if (!resHolder || !resAuthRef) return;
 
     let newRes: Partial<Reservation>;
-    const currentYear = 2026;
-    const expiryDate = new Date();
-    expiryDate.setFullYear(currentYear + 2);
-    const expiryStr = expiryDate.toISOString().split("T")[0];
+    const expiryStr = resExpiryDate || defaultExpiry();
 
     if (resType === "Single") {
       newRes = {
@@ -145,6 +151,7 @@ export default function ReservedPlatesPage() {
         prefix: resPrefix,
         year: resYear,
         holder: resHolder,
+        holderPhone: resHolderPhone.trim() || undefined,
         authRef: resAuthRef,
         expiryDate: expiryStr,
         status: "Active",
@@ -161,6 +168,7 @@ export default function ReservedPlatesPage() {
         prefix: resPrefix,
         year: resYear,
         holder: resHolder,
+        holderPhone: resHolderPhone.trim() || undefined,
         authRef: resAuthRef,
         expiryDate: expiryStr,
         status: "Active",
@@ -189,7 +197,12 @@ export default function ReservedPlatesPage() {
         saveStoredReservations(updated);
         triggerToast(`🛡️ Block reservation for ${resHolder} recorded in database!`);
       } else {
-        throw new Error("Failed to save to DB");
+        const errData = await res.json().catch(() => ({}));
+        if (res.status === 400 || res.status === 409) {
+          triggerToast(`⚠️ ${errData.error || "Overlapping or invalid reservation"}`);
+          return;
+        }
+        throw new Error(errData.error || "Failed to save to DB");
       }
     } catch (err) {
       const fallback: Reservation = {
@@ -206,8 +219,82 @@ export default function ReservedPlatesPage() {
     setResRangeStart("");
     setResRangeEnd("");
     setResHolder("");
+    setResHolderPhone("");
     setResAuthRef("");
+    setResExpiryDate(defaultExpiry());
     setShowAddRes(false);
+  };
+
+  const handleToggleExpire = async (resItem: Reservation) => {
+    const isCurrentlyExpired = String(resItem.status).toUpperCase() === "EXPIRED";
+    const nextStatus = isCurrentlyExpired ? "ACTIVE" : "EXPIRED";
+    try {
+      const resp = await fetch("/api/reservations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: resItem.id,
+          status: nextStatus,
+          userId: sessionUser?.id || undefined,
+        }),
+      });
+      if (resp.ok) {
+        const updatedRec = await resp.json();
+        const updated = reservations.map((r) => (r.id === resItem.id ? updatedRec : r));
+        setReservations(updated);
+        saveStoredReservations(updated);
+        triggerToast(nextStatus === "EXPIRED" ? `Reservation for ${resItem.holder} marked expired.` : `Reservation for ${resItem.holder} reactivated.`);
+      }
+    } catch {
+      triggerToast("⚠️ Failed to update reservation status.");
+    }
+  };
+
+  const handleDeleteReservation = async (resItem: Reservation) => {
+    if (!window.confirm(`Cancel and remove reservation for ${resItem.holder}?`)) return;
+    try {
+      const resp = await fetch(`/api/reservations?id=${encodeURIComponent(resItem.id)}&userId=${encodeURIComponent(sessionUser?.id || "")}`, {
+        method: "DELETE",
+      });
+      if (resp.ok) {
+        const updated = reservations.filter((r) => r.id !== resItem.id);
+        setReservations(updated);
+        saveStoredReservations(updated);
+        triggerToast(`Reservation for ${resItem.holder} cancelled.`);
+      }
+    } catch {
+      triggerToast("⚠️ Failed to cancel reservation.");
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRes) return;
+    try {
+      const resp = await fetch("/api/reservations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingRes.id,
+          holder: editingRes.holder,
+          holderPhone: editingRes.holderPhone || "",
+          authRef: editingRes.authRef,
+          expiryDate: editingRes.expiryDate,
+          status: editingRes.status,
+          userId: sessionUser?.id || undefined,
+        }),
+      });
+      if (resp.ok) {
+        const updatedRec = await resp.json();
+        const updated = reservations.map((r) => (r.id === editingRes.id ? updatedRec : r));
+        setReservations(updated);
+        saveStoredReservations(updated);
+        setEditingRes(null);
+        triggerToast(`Updated reservation for ${updatedRec.holder}.`);
+      }
+    } catch {
+      triggerToast("⚠️ Failed to save reservation changes.");
+    }
   };
 
   const totalReserved = reservations.reduce((acc, r) => acc + r.totalCount, 0);
@@ -220,6 +307,7 @@ export default function ReservedPlatesPage() {
     const matchesSearch =
       !q ||
       r.holder.toLowerCase().includes(q) ||
+      (r.holderPhone && r.holderPhone.toLowerCase().includes(q)) ||
       r.authRef.toLowerCase().includes(q) ||
       r.prefix.toLowerCase().includes(q) ||
       (r.platePattern && r.platePattern.toLowerCase().includes(q));
@@ -396,6 +484,11 @@ export default function ReservedPlatesPage() {
 
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">{res.holder}</h3>
+                  {res.holderPhone && (
+                    <p className="text-[11px] font-mono text-slate-600 mt-0.5">
+                      📞 {res.holderPhone}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-[11px] font-mono text-slate-500">Ref: {res.authRef}</span>
                     <span className="text-slate-300">•</span>
@@ -421,7 +514,32 @@ export default function ReservedPlatesPage() {
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium pt-0.5">
                     <span>Valid until: {res.expiryDate}</span>
-                    <span className="text-emerald-700 font-semibold">{res.status}</span>
+                    <span className={String(res.status).toUpperCase() === "EXPIRED" ? "text-rose-600 font-semibold" : "text-emerald-700 font-semibold"}>
+                      {res.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setEditingRes({ ...res })}
+                      className="px-2 py-1 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleExpire(res)}
+                      className="px-2 py-1 rounded-md text-[10px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/70 transition cursor-pointer"
+                    >
+                      {String(res.status).toUpperCase() === "EXPIRED" ? "Reactivate" : "Expire"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteReservation(res)}
+                      className="px-2 py-1 rounded-md text-[10px] font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/70 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </div>
               </div>
@@ -493,13 +611,25 @@ export default function ReservedPlatesPage() {
               </div>
 
               <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Organization Holder</label>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Person / Institution Name</label>
                 <input 
                   required 
                   value={resHolder} 
                   onChange={e => setResHolder(e.target.value)} 
-                  placeholder="e.g. Ministry of Foreign Affairs" 
+                  placeholder="e.g. Kwame Mensah or Ministry of Foreign Affairs" 
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10" 
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Phone Number</label>
+                <input 
+                  required
+                  type="tel"
+                  value={resHolderPhone} 
+                  onChange={e => setResHolderPhone(e.target.value)} 
+                  placeholder="e.g. 024 456 7890" 
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10" 
                 />
               </div>
 
@@ -552,12 +682,103 @@ export default function ReservedPlatesPage() {
                 </div>
               )}
 
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Expiry Date</label>
+                <input
+                  required
+                  type="date"
+                  value={resExpiryDate}
+                  onChange={e => setResExpiryDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+
               <div className="pt-2">
                 <button 
                   type="submit" 
                   className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
                 >
                   Lock &amp; Save Block Hold
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Dialog for Editing Reservation ── */}
+      {editingRes && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">Edit Reservation</h3>
+                <p className="text-[11px] text-slate-500">Update holder details, authorization reference, or expiry date</p>
+              </div>
+              <button
+                onClick={() => setEditingRes(null)}
+                className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center font-bold transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3">
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Person / Institution Name</label>
+                <input
+                  required
+                  value={editingRes.holder}
+                  onChange={e => setEditingRes({ ...editingRes, holder: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Phone Number</label>
+                <input
+                  type="tel"
+                  value={editingRes.holderPhone || ""}
+                  onChange={e => setEditingRes({ ...editingRes, holderPhone: e.target.value })}
+                  placeholder="e.g. 024 456 7890"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Authorization Reference</label>
+                <input
+                  required
+                  value={editingRes.authRef}
+                  onChange={e => setEditingRes({ ...editingRes, authRef: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Expiry Date</label>
+                <input
+                  required
+                  type="date"
+                  value={editingRes.expiryDate}
+                  onChange={e => setEditingRes({ ...editingRes, expiryDate: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+
+              <div className="pt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingRes(null)}
+                  className="flex-1 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+                >
+                  Save Changes
                 </button>
               </div>
             </form>

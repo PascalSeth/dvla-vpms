@@ -6,10 +6,14 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const branchId = searchParams.get("branchId") || searchParams.get("organizationId");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "200", 10) || 200));
 
     const pickups = await prisma.pickupRegistration.findMany({
       where: branchId ? { branchId } : undefined,
       orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
       include: {
         branch: { include: { region: true } },
         booking: {
@@ -19,7 +23,9 @@ export async function GET(request: Request) {
         handedOverBy: { select: { id: true, name: true, username: true } },
       },
     });
-    return NextResponse.json(pickups);
+    return NextResponse.json(pickups, {
+      headers: { "X-Page": String(page), "X-Limit": String(limit) },
+    });
   } catch (error) {
     console.error("Error fetching pickups:", error);
     return NextResponse.json(
@@ -54,44 +60,44 @@ export async function POST(request: Request) {
       }
     }
 
-    const newPickup = await prisma.pickupRegistration.create({
-      data: {
-        name: body.name,
-        phone: body.phone,
-        plateNumber: body.plateNumber ? body.plateNumber.trim().toUpperCase() : null,
-        timestamp: body.timestamp || new Date().toLocaleString("en-US", {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        status,
-        branchId: targetBranchId,
-        bookingId: matchingBookingId,
-        registeredById: actorId,
-        handedOverById: isApprovedImmediately ? actorId : null,
-        handedOverAt: isApprovedImmediately ? new Date() : null,
-      },
-      include: {
-        branch: true,
-        booking: { include: { vrsInvoice: true } },
-        registeredBy: { select: { id: true, name: true, username: true, role: true } },
-        handedOverBy: { select: { id: true, name: true, username: true, role: true } },
-      },
-    });
+    const newPickup = await prisma.$transaction(async (tx) => {
+      const created = await tx.pickupRegistration.create({
+        data: {
+          name: body.name,
+          phone: body.phone,
+          plateNumber: body.plateNumber ? body.plateNumber.trim().toUpperCase() : null,
+          timestamp: body.timestamp || new Date().toLocaleString("en-US", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          status,
+          branchId: targetBranchId,
+          bookingId: matchingBookingId,
+          registeredById: actorId,
+          handedOverById: isApprovedImmediately ? actorId : null,
+          handedOverAt: isApprovedImmediately ? new Date() : null,
+        },
+        include: {
+          branch: true,
+          booking: { include: { vrsInvoice: true } },
+          registeredBy: { select: { id: true, name: true, username: true, role: true } },
+          handedOverBy: { select: { id: true, name: true, username: true, role: true } },
+        },
+      });
 
-    // If immediately approved, update matching booking status to PICKED
-    if (isApprovedImmediately && newPickup.plateNumber) {
-      try {
-        await prisma.booking.updateMany({
-          where: { plate: newPickup.plateNumber },
+      // If immediately approved, atomically update matching booking status to PICKED
+      if (isApprovedImmediately && created.plateNumber) {
+        await tx.booking.updateMany({
+          where: { plate: created.plateNumber },
           data: { status: BookingStatus.PICKED },
         });
-      } catch (bkErr) {
-        console.error("Failed to update matching booking status:", bkErr);
       }
-    }
+
+      return created;
+    });
 
     // Automatically record Audit Log
     const { recordAuditLog } = await import("@/lib/audit");
@@ -155,35 +161,35 @@ export async function PATCH(request: Request) {
 
     const newStatus: PickupStatus = isPickedOrCompleted ? PickupStatus.COMPLETED : PickupStatus.PENDING;
 
-    const updated = await prisma.pickupRegistration.update({
-      where: { id },
-      data: {
-        status: newStatus,
-        handedOverById: isPickedOrCompleted ? supervisorId : null,
-        handedOverAt: isPickedOrCompleted ? new Date() : null,
-      },
-      include: {
-        branch: true,
-        booking: { include: { vrsInvoice: true } },
-        registeredBy: { select: { id: true, name: true, username: true } },
-        handedOverBy: { select: { id: true, name: true, username: true, role: true } },
-      },
-    });
+    const { updated, targetPlate } = await prisma.$transaction(async (tx) => {
+      const rec = await tx.pickupRegistration.update({
+        where: { id },
+        data: {
+          status: newStatus,
+          handedOverById: isPickedOrCompleted ? supervisorId : null,
+          handedOverAt: isPickedOrCompleted ? new Date() : null,
+        },
+        include: {
+          branch: true,
+          booking: { include: { vrsInvoice: true } },
+          registeredBy: { select: { id: true, name: true, username: true } },
+          handedOverBy: { select: { id: true, name: true, username: true, role: true } },
+        },
+      });
 
-    const targetPlate = plateNumber || updated.plateNumber;
-
-    // When a plate is handed over, update matching Booking records status to PICKED
-    if (targetPlate && isPickedOrCompleted) {
-      try {
-        await prisma.booking.updateMany({
-          where: { plate: targetPlate },
+      const plate = plateNumber || rec.plateNumber;
+      if (plate && isPickedOrCompleted) {
+        await tx.booking.updateMany({
+          where: { plate },
           data: { status: BookingStatus.PICKED },
         });
-      } catch (bkErr) {
-        console.error("Failed to update matching booking status:", bkErr);
       }
 
-      // Automatically record Audit Trail
+      return { updated: rec, targetPlate: plate };
+    });
+
+    // Record Audit Trail after transaction commits
+    if (targetPlate && isPickedOrCompleted) {
       const { recordAuditLog } = await import("@/lib/audit");
       const supervisorName = updated.handedOverBy?.name || updated.handedOverBy?.username || adminUser || "Supervisor";
       await recordAuditLog({

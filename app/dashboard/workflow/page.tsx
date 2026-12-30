@@ -442,7 +442,7 @@ export default function WorkflowPage() {
           <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200/80 space-y-4 animate-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <span className="text-[10px] font-mono text-slate-400 font-bold">WORKFLOW DOSSIER · {inspectItem.id}</span>
+                <span className="text-[10px] font-mono text-slate-400 font-bold">WORKFLOW DOSSIER · {inspectItem.plateNumber || inspectItem.ownerName}</span>
                 <h2 className="text-base font-bold text-slate-900 mt-0.5">Application Lifecycle Audit</h2>
               </div>
               <button

@@ -487,7 +487,6 @@ export default function BookingsPage() {
 
   function exportCSV() {
     const headers = [
-      "Log ID",
       "Date Filed",
       "Desk Officer",
       "Officer Username",
@@ -502,7 +501,6 @@ export default function BookingsPage() {
     const rows = filteredBookings.map((b) => {
       const off = getBookingOfficer(b);
       return [
-        b.id,
         b.date || (b.createdAt ? b.createdAt.slice(0, 10) : ""),
         `"${off.name.replace(/"/g, '""')}"`,
         off.username || "",
@@ -1070,13 +1068,10 @@ export default function BookingsPage() {
                   onClick={() => setInspectBooking(b)}
                   className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs hover:border-[#81B71A] transition-all cursor-pointer space-y-2.5 active:bg-slate-50/70"
                 >
-                  {/* Top Bar: Log ID, Filing Date, and Status Badge */}
+                  {/* Top Bar: Filing Date and Status Badge */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-xs text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                        #{b.id}
-                      </span>
-                      <span className="text-[11px] text-slate-400 font-medium">
+                      <span className="text-[11px] text-slate-500 font-semibold">
                         {b.date}
                       </span>
                     </div>
@@ -1160,7 +1155,6 @@ export default function BookingsPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
                   <tr>
-                    <th className="py-3 px-4">Log ID</th>
                     <th className="py-3 px-4">Date Filed</th>
                     <th className="py-3 px-4">Desk Officer</th>
                     <th className="py-3 px-4">Legal Owner &amp; Vehicle</th>
@@ -1180,9 +1174,6 @@ export default function BookingsPage() {
 
                     return (
                       <tr key={b.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-800">
-                          #{b.id}
-                        </td>
                         <td className="py-3 px-4 text-slate-500 font-medium whitespace-nowrap">
                           {b.date}
                         </td>
@@ -1298,7 +1289,7 @@ export default function BookingsPage() {
                   Logbook Record Verification
                 </span>
                 <h3 className="text-sm sm:text-base font-bold text-white truncate">
-                  Log #{inspectBooking.id} &bull; {inspectBooking.owner}
+                  {inspectBooking.owner}{inspectBooking.plate ? ` • ${inspectBooking.plate}` : ""}
                 </h3>
               </div>
               <button

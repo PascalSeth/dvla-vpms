@@ -6,10 +6,21 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const branchId = searchParams.get("branchId") || searchParams.get("organizationId");
+    const statusParam = searchParams.get("status");
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "200", 10) || 200));
+
+    const where: any = {};
+    if (branchId) where.branchId = branchId;
+    if (statusParam && Object.values(BookingStatus).includes(statusParam.toUpperCase() as BookingStatus)) {
+      where.status = statusParam.toUpperCase() as BookingStatus;
+    }
 
     const bookings = await prisma.booking.findMany({
-      where: branchId ? { branchId } : undefined,
+      where: Object.keys(where).length > 0 ? where : undefined,
       orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
       include: {
         vrsInvoice: true,
         vehicleModel: true,
@@ -18,7 +29,12 @@ export async function GET(request: Request) {
         reviewedBy: { select: { id: true, name: true, username: true } },
       },
     });
-    return NextResponse.json(bookings);
+    return NextResponse.json(bookings, {
+      headers: {
+        "X-Page": String(page),
+        "X-Limit": String(limit),
+      },
+    });
   } catch (error) {
     console.error("Error fetching bookings:", error);
     return NextResponse.json(
@@ -31,8 +47,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const count = await prisma.booking.count();
-    const bookingId = body.id || `BK${String(count + 1).padStart(3, "0")}`;
 
     // Normalize status string to Enum
     const rawStatus = (body.status || "PENDING").toUpperCase();
@@ -46,10 +60,11 @@ export async function POST(request: Request) {
     if (body.vrsInvoiceId) {
       const existing = await prisma.booking.findFirst({
         where: { vrsInvoiceId: body.vrsInvoiceId },
+        select: { id: true, owner: true },
       });
       if (existing) {
         return NextResponse.json(
-          { error: `This VRS Invoice has already been booked (Booking ID: #${existing.id}).` },
+          { error: `This VRS Invoice has already been booked for ${existing.owner}.` },
           { status: 400 }
         );
       }
@@ -58,10 +73,11 @@ export async function POST(request: Request) {
         where: {
           vrsInvoice: { invoiceNo: body.vrsInvoiceNo.trim() },
         },
+        select: { id: true, owner: true },
       });
       if (existing) {
         return NextResponse.json(
-          { error: `VRS Invoice #${body.vrsInvoiceNo} has already been booked (Booking ID: #${existing.id}).` },
+          { error: `VRS Invoice #${body.vrsInvoiceNo} has already been booked for ${existing.owner}.` },
           { status: 400 }
         );
       }
@@ -69,11 +85,15 @@ export async function POST(request: Request) {
 
     if (body.plate && body.plate.trim()) {
       const existingPlate = await prisma.booking.findFirst({
-        where: { plate: body.plate.trim() },
+        where: {
+          plate: body.plate.trim().toUpperCase(),
+          status: { not: BookingStatus.REJECTED },
+        },
+        select: { id: true, owner: true },
       });
       if (existingPlate) {
         return NextResponse.json(
-          { error: `Plate "${body.plate}" has already been booked under Booking ID #${existingPlate.id}.` },
+          { error: `Plate "${body.plate.trim().toUpperCase()}" has already been booked for ${existingPlate.owner}.` },
           { status: 400 }
         );
       }
@@ -171,65 +191,94 @@ export async function POST(request: Request) {
       }
     }
 
-    // ── 3. Create Booking with All UI & Vehicle Specification Fields ──
-    const newBooking = await prisma.booking.create({
-      data: {
-        id: bookingId,
-        type: body.type,
-        status,
-        owner: body.owner,
-        ownerAddress: body.address ? String(body.address).trim().toUpperCase() : body.ownerAddress ? String(body.ownerAddress).trim().toUpperCase() : null,
-        ownerPhone: body.phone ? String(body.phone).trim() : body.ownerPhone ? String(body.ownerPhone).trim() : null,
-        vehicle: body.vehicle || `${finalMake} ${finalModel} (${finalYear})`.trim() || "VEHICLE",
-        plate: body.plate ? String(body.plate).trim().toUpperCase() : null,
-        date: body.date || new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
-        classification: body.classification || "Private",
+    // ── 3. Create Booking (and atomically claim Reservation quota if applicable) ──
+    const requestedReservationId = body.reservationId ? String(body.reservationId).trim() : null;
+    const providedAuthRef = body.reservationAuthRef ? String(body.reservationAuthRef).trim().toUpperCase() : "";
 
-        // Technical Vehicle Specs & Identifiers
-        make: finalMake || null,
-        model: finalModel || null,
-        year: finalYear || null,
-        bodyType: body.bodyType ? String(body.bodyType).trim() : null,
-        fuelType: body.fuelType ? String(body.fuelType).trim().toUpperCase() : null,
-        chassisNo: body.chassisNo ? String(body.chassisNo).trim().toUpperCase() : null,
-        engineNo: body.engineNo ? String(body.engineNo).trim().toUpperCase() : null,
-        engineCC: body.engineCC ? String(body.engineCC).trim() : null,
-        cylinders: body.cylinders ? String(body.cylinders).trim() : null,
-        netWeight: body.netWeight ? String(body.netWeight).trim() : null,
-        grossWeight: body.grossWeight ? String(body.grossWeight).trim() : null,
-        tyreFW: body.tyreFW ? String(body.tyreFW).trim() : null,
-        tyreFD: body.tyreFD ? String(body.tyreFD).trim() : null,
-        tyreMW: body.tyreMW ? String(body.tyreMW).trim() : null,
-        tyreMD: body.tyreMD ? String(body.tyreMD).trim() : null,
-        tyreRW: body.tyreRW ? String(body.tyreRW).trim() : null,
-        tyreRD: body.tyreRD ? String(body.tyreRD).trim() : null,
-        vehicleModelId: linkedVehicleModelId,
+    const newBooking = await prisma.$transaction(async (tx) => {
+      let validReservationId: string | null = null;
+      if (requestedReservationId) {
+        const resRecord = await tx.reservation.findUnique({
+          where: { id: requestedReservationId },
+        });
+        if (resRecord) {
+          const todayStr = new Date().toISOString().slice(0, 10);
+          if (resRecord.status === "EXPIRED" || (resRecord.expiryDate && resRecord.expiryDate < todayStr)) {
+            throw new Error("RESERVATION_EXPIRED");
+          }
+          if (resRecord.claimedCount >= resRecord.totalCount) {
+            throw new Error("RESERVATION_EXHAUSTED");
+          }
+          if (!providedAuthRef || providedAuthRef !== resRecord.authRef.trim().toUpperCase()) {
+            throw new Error("RESERVATION_AUTH_REQUIRED");
+          }
+          await tx.reservation.update({
+            where: { id: resRecord.id },
+            data: { claimedCount: { increment: 1 } },
+          });
+          validReservationId = resRecord.id;
+        }
+      }
 
-        // Official Revenue Receipt & Customs Details
-        receiptNo: body.receiptNo ? String(body.receiptNo).trim().toUpperCase() : null,
-        receiptDate: body.receiptDate ? String(body.receiptDate).trim() : null,
-        customsNo: body.customsNo ? String(body.customsNo).trim().toUpperCase() : null,
-        customsDate: body.customsDate ? String(body.customsDate).trim() : null,
-        supervisor: body.supervisor ? String(body.supervisor).trim().toUpperCase() : null,
-        supervisorId: body.supervisorId || null,
+      return tx.booking.create({
+        data: {
+          type: body.type,
+          status,
+          owner: body.owner,
+          ownerAddress: body.address ? String(body.address).trim().toUpperCase() : body.ownerAddress ? String(body.ownerAddress).trim().toUpperCase() : null,
+          ownerPhone: body.phone ? String(body.phone).trim() : body.ownerPhone ? String(body.ownerPhone).trim() : null,
+          vehicle: body.vehicle || `${finalMake} ${finalModel} (${finalYear})`.trim() || "VEHICLE",
+          plate: body.plate ? String(body.plate).trim().toUpperCase() : null,
+          date: body.date || new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+          classification: body.classification || "Private",
 
-        // References & Relationships
-        vrsInvoiceId: body.vrsInvoiceId || null,
-        branchId: targetBranchId,
-        createdById: body.createdById || body.userId || null,
-        previousOwnerName: body.previousOwnerName || body.oldOwnerName || null,
-        previousOwnerPhone: body.previousOwnerPhone || body.oldOwnerPhone || null,
-        previousOwnerAddress: body.previousOwnerAddress || body.oldOwnerAddr || null,
-        previousOwnerCustom: body.previousOwnerCustom || body.oldOwnerCustom || null,
-        customFieldData: body.customFieldData ? body.customFieldData : undefined,
-      },
-      include: {
-        vrsInvoice: true,
-        vehicleModel: true,
-        supervisorRel: true,
-        branch: true,
-        createdBy: { select: { id: true, name: true, username: true } },
-      },
+          // Technical Vehicle Specs & Identifiers
+          make: finalMake || null,
+          model: finalModel || null,
+          year: finalYear || null,
+          bodyType: body.bodyType ? String(body.bodyType).trim() : null,
+          fuelType: body.fuelType ? String(body.fuelType).trim().toUpperCase() : null,
+          chassisNo: body.chassisNo ? String(body.chassisNo).trim().toUpperCase() : null,
+          engineNo: body.engineNo ? String(body.engineNo).trim().toUpperCase() : null,
+          engineCC: body.engineCC ? String(body.engineCC).trim() : null,
+          cylinders: body.cylinders ? String(body.cylinders).trim() : null,
+          netWeight: body.netWeight ? String(body.netWeight).trim() : null,
+          grossWeight: body.grossWeight ? String(body.grossWeight).trim() : null,
+          tyreFW: body.tyreFW ? String(body.tyreFW).trim() : null,
+          tyreFD: body.tyreFD ? String(body.tyreFD).trim() : null,
+          tyreMW: body.tyreMW ? String(body.tyreMW).trim() : null,
+          tyreMD: body.tyreMD ? String(body.tyreMD).trim() : null,
+          tyreRW: body.tyreRW ? String(body.tyreRW).trim() : null,
+          tyreRD: body.tyreRD ? String(body.tyreRD).trim() : null,
+          vehicleModelId: linkedVehicleModelId,
+
+          // Official Revenue Receipt & Customs Details
+          receiptNo: body.receiptNo ? String(body.receiptNo).trim().toUpperCase() : null,
+          receiptDate: body.receiptDate ? String(body.receiptDate).trim() : null,
+          customsNo: body.customsNo ? String(body.customsNo).trim().toUpperCase() : null,
+          customsDate: body.customsDate ? String(body.customsDate).trim() : null,
+          supervisor: body.supervisor ? String(body.supervisor).trim().toUpperCase() : null,
+          supervisorId: body.supervisorId || null,
+
+          // References & Relationships
+          vrsInvoiceId: body.vrsInvoiceId || null,
+          reservationId: validReservationId,
+          branchId: targetBranchId,
+          createdById: body.createdById || body.userId || null,
+          previousOwnerName: body.previousOwnerName || body.oldOwnerName || null,
+          previousOwnerPhone: body.previousOwnerPhone || body.oldOwnerPhone || null,
+          previousOwnerAddress: body.previousOwnerAddress || body.oldOwnerAddr || null,
+          previousOwnerCustom: body.previousOwnerCustom || body.oldOwnerCustom || null,
+          customFieldData: body.customFieldData ? body.customFieldData : undefined,
+        },
+        include: {
+          vrsInvoice: true,
+          vehicleModel: true,
+          supervisorRel: true,
+          branch: true,
+          createdBy: { select: { id: true, name: true, username: true } },
+        },
+      });
     });
 
     // Automatically record Audit Log entry
@@ -243,8 +292,7 @@ export async function POST(request: Request) {
       entity: "Booking",
       entityId: newBooking.id,
       details: {
-        message: `${creatorName} created booking #${newBooking.id} for ${newBooking.owner} (${newBooking.vehicle}${newBooking.plate ? `, Plate: ${newBooking.plate}` : ""}) — Service: ${newBooking.type}${prevOwnerInfo}`,
-        bookingId: newBooking.id,
+        message: `${creatorName} created booking for ${newBooking.owner} (${newBooking.vehicle}${newBooking.plate ? `, Plate: ${newBooking.plate}` : ""}) — Service: ${newBooking.type}${prevOwnerInfo}`,
         owner: newBooking.owner,
         vehicle: newBooking.vehicle,
         plate: newBooking.plate,
@@ -271,7 +319,31 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(newBooking, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message === "RESERVATION_AUTH_REQUIRED") {
+      return NextResponse.json(
+        { error: "This plate is reserved. A valid Authorization Reference is required to book it." },
+        { status: 403 }
+      );
+    }
+    if (error?.message === "RESERVATION_EXPIRED") {
+      return NextResponse.json(
+        { error: "This plate reservation has expired and can no longer be claimed." },
+        { status: 400 }
+      );
+    }
+    if (error?.message === "RESERVATION_EXHAUSTED") {
+      return NextResponse.json(
+        { error: "All reserved slots for this plate block have already been claimed." },
+        { status: 400 }
+      );
+    }
+    if (error?.code === "P2002") {
+      return NextResponse.json(
+        { error: "This VRS Invoice or plate has already been booked." },
+        { status: 409 }
+      );
+    }
     console.error("Error creating booking:", error);
     return NextResponse.json(
       { error: "Failed to create booking" },
@@ -320,17 +392,17 @@ export async function PATCH(request: Request) {
     const reviewerName = updatedBooking.reviewedBy?.name || updatedBooking.reviewedBy?.username || adminUser || "Supervisor";
     
     let auditAction = `BOOKING_${status}`;
-    let auditMessage = `Supervisor ${reviewerName} updated booking #${id} to ${status}`;
+    let auditMessage = `Supervisor ${reviewerName} updated booking for ${updatedBooking.owner} to ${status}`;
 
     if (status === BookingStatus.APPROVED) {
       auditAction = "BOOKING_APPROVED";
-      auditMessage = `Supervisor ${reviewerName} APPROVED booking #${id} for ${updatedBooking.owner} (${updatedBooking.vehicle}${updatedBooking.plate ? `, Plate: ${updatedBooking.plate}` : ""})`;
+      auditMessage = `Supervisor ${reviewerName} APPROVED booking for ${updatedBooking.owner} (${updatedBooking.vehicle}${updatedBooking.plate ? `, Plate: ${updatedBooking.plate}` : ""})`;
     } else if (status === BookingStatus.REJECTED) {
       auditAction = "BOOKING_REJECTED";
-      auditMessage = `Supervisor ${reviewerName} REJECTED booking #${id} for ${updatedBooking.owner}. Reason: ${reviewNote || "Unspecified"}`;
+      auditMessage = `Supervisor ${reviewerName} REJECTED booking for ${updatedBooking.owner}. Reason: ${reviewNote || "Unspecified"}`;
     } else if (status === BookingStatus.PICKED) {
       auditAction = "BOOKING_PICKED";
-      auditMessage = `Officer ${reviewerName} marked plate for booking #${id} as ISSUED / PICKED to ${updatedBooking.owner}`;
+      auditMessage = `Officer ${reviewerName} marked plate${updatedBooking.plate ? ` ${updatedBooking.plate}` : ""} as ISSUED / PICKED to ${updatedBooking.owner}`;
     }
 
     await recordAuditLog({

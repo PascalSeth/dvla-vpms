@@ -593,6 +593,7 @@ export type BookingOrderByWithRelationInput = {
 
 export type BookingWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  vrsInvoiceId?: string
   AND?: Prisma.BookingWhereInput | Prisma.BookingWhereInput[]
   OR?: Prisma.BookingWhereInput[]
   NOT?: Prisma.BookingWhereInput | Prisma.BookingWhereInput[]
@@ -635,7 +636,6 @@ export type BookingWhereUniqueInput = Prisma.AtLeast<{
   previousOwnerAddress?: Prisma.StringNullableFilter<"Booking"> | string | null
   previousOwnerCustom?: Prisma.StringNullableFilter<"Booking"> | string | null
   branchId?: Prisma.StringNullableFilter<"Booking"> | string | null
-  vrsInvoiceId?: Prisma.StringNullableFilter<"Booking"> | string | null
   reservationId?: Prisma.StringNullableFilter<"Booking"> | string | null
   createdById?: Prisma.StringNullableFilter<"Booking"> | string | null
   reviewedById?: Prisma.StringNullableFilter<"Booking"> | string | null
@@ -651,7 +651,7 @@ export type BookingWhereUniqueInput = Prisma.AtLeast<{
   createdBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   reviewedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   pickups?: Prisma.PickupRegistrationListRelationFilter
-}, "id">
+}, "id" | "vrsInvoiceId">
 
 export type BookingOrderByWithAggregationInput = {
   id?: Prisma.SortOrder

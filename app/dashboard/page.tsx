@@ -765,8 +765,7 @@ export default function DashboardPage() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/70 border-b border-slate-100 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                <th className="py-2 px-4">Filing ID</th>
-                <th className="py-2 px-3">Plate</th>
+                <th className="py-2 px-4">Plate</th>
                 <th className="py-2 px-3">Owner</th>
                 <th className="py-2 px-3">Vehicle</th>
                 <th className="py-2 px-3">Class</th>
@@ -778,13 +777,13 @@ export default function DashboardPage() {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
                     Syncing live records…
                   </td>
                 </tr>
               ) : filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
                     No matching filings found.
                   </td>
                 </tr>
@@ -793,11 +792,7 @@ export default function DashboardPage() {
                   const statusUpper = (b.status || "").toUpperCase();
                   return (
                     <tr key={b.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-2 px-4 whitespace-nowrap font-mono text-[11px] font-semibold text-slate-600">
-                        #{b.id}
-                      </td>
-
-                      <td className="py-2 px-3 whitespace-nowrap">
+                      <td className="py-2 px-4 whitespace-nowrap">
                         {b.plate ? (
                           <span
                             className={`inline-flex items-center px-1.5 py-0.5 rounded font-mono font-bold text-[10px] border ${b.plate.startsWith("GV")
