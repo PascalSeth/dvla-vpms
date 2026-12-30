@@ -2686,10 +2686,10 @@ function BookingDeskContent() {
                   />
 
                   {/* ── Mobile & Desktop Vehicle Certificate OCR Scanner ── */}
-                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <div>
-                        <div className="flex items-center gap-1.5">
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-xs font-bold text-emerald-950">
                             Scan Vehicle Certificate (OCR)
                           </span>
@@ -2697,17 +2697,17 @@ function BookingDeskContent() {
                             Auto-Fill
                           </span>
                         </div>
-                        <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                          Snap or upload a photo of the DVLA vehicle certificate (works sideways, upside down, or on mobile) to fill owner &amp; vehicle details automatically.
+                        <p className="text-[11px] text-emerald-800/80 mt-0.5 leading-snug">
+                          Snap or upload a photo of the DVLA certificate to auto-fill owner &amp; vehicle details.
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <label className={`px-3 py-1.5 rounded-lg bg-[#103014] hover:bg-emerald-900 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
+                      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
+                        <label className={`px-3 py-2.5 sm:py-1.5 rounded-lg bg-[#103014] hover:bg-emerald-900 text-white text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
                           <span>📷</span>
-                          <span>
+                          <span className="truncate">
                             {isScanningCert
                               ? scanProgress !== null
-                                ? `Scanning ${scanProgress}%...`
+                                ? `${scanProgress}%...`
                                 : "Scanning..."
                               : "Take Photo"}
                           </span>
@@ -2720,9 +2720,9 @@ function BookingDeskContent() {
                             className="hidden"
                           />
                         </label>
-                        <label className={`px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
+                        <label className={`px-3 py-2.5 sm:py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${isScanningCert ? "opacity-60 pointer-events-none" : ""}`}>
                           <span>📄</span>
-                          <span>Upload Image</span>
+                          <span className="truncate">Upload</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -2736,10 +2736,10 @@ function BookingDeskContent() {
                             type="button"
                             onClick={handleRotateAndRescan}
                             disabled={isScanningCert}
-                            className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                            className="col-span-2 sm:col-span-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
                             title="Rotate photo 90° and scan again"
                           >
-                            ↻ Rotate 90°
+                            ↻ Rotate 90° &amp; Re-scan
                           </button>
                         )}
                       </div>

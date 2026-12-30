@@ -97,6 +97,7 @@ export function CertificateVerificationModal({
   );
   const [viewRotation, setViewRotation] = useState<number>(0);
   const [showEmptyFields, setShowEmptyFields] = useState<boolean>(false);
+  const [mobileTab, setMobileTab] = useState<"fields" | "photo">("fields");
 
   const selectedMeta = selectedField ? draft.field_confidence[selectedField] : null;
   const activeBbox = selectedMeta?.bbox || null;
@@ -135,25 +136,25 @@ export function CertificateVerificationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-5">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-0 sm:p-5">
+      <div className="bg-white rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 shadow-2xl w-full max-w-6xl h-[100dvh] sm:h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 bg-[#103014] text-white shrink-0">
-          <div>
-            <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-3 sm:px-4 bg-[#103014] text-white shrink-0">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81B71A] text-white">
-                Ghana DVLA Template v{draft.template_version}
+                DVLA v{draft.template_version}
               </span>
-              <span className="text-[11px] text-emerald-200 font-mono">
-                Pages detected: {draft.pages_detected.join(", ")}
+              <span className="text-[10px] sm:text-[11px] text-emerald-200 font-mono">
+                Pages: {draft.pages_detected.join(", ")}
               </span>
             </div>
-            <h2 className="text-sm sm:text-base font-bold mt-0.5">
-              Certificate Extraction Verification
+            <h2 className="text-sm sm:text-base font-bold mt-0.5 truncate">
+              Certificate Verification
             </h2>
           </div>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-[11px] text-emerald-100 cursor-pointer select-none">
+          <div className="flex items-center gap-2 shrink-0">
+            <label className="hidden sm:flex items-center gap-1.5 text-[11px] text-emerald-100 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={showEmptyFields}
@@ -172,9 +173,35 @@ export function CertificateVerificationModal({
           </div>
         </div>
 
+        {/* Mobile Tab Switcher (< lg) */}
+        <div className="flex lg:hidden border-b border-slate-200 bg-slate-100 p-1.5 gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileTab("fields")}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mobileTab === "fields"
+                ? "bg-white text-[#103014] shadow-2xs border border-slate-200"
+                : "text-slate-600"
+            }`}
+          >
+            Extracted Fields
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("photo")}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mobileTab === "photo"
+                ? "bg-white text-[#103014] shadow-2xs border border-slate-200"
+                : "text-slate-600"
+            }`}
+          >
+            Certificate Photo
+          </button>
+        </div>
+
         {/* Warnings */}
         {draft.warnings.length > 0 && (
-          <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs flex flex-wrap gap-2 shrink-0">
+          <div className="px-3.5 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 text-[11px] sm:text-xs flex flex-wrap gap-1.5 shrink-0">
             <span className="font-bold">⚠️ Warnings:</span>
             {draft.warnings.map((w, i) => (
               <span key={i}>{w}</span>
@@ -185,18 +212,18 @@ export function CertificateVerificationModal({
         {/* Split Body: Left = Original Certificate, Right = Structured Fields */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 min-h-0 overflow-hidden">
           {/* Left Pane: Certificate Viewer + BBox Highlight */}
-          <div className="bg-slate-900 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200">
+          <div className={`${mobileTab === "photo" ? "flex" : "hidden"} lg:flex bg-slate-900 flex-col min-h-0 lg:border-r border-slate-200`}>
             <div className="flex items-center justify-between px-3 py-2 bg-slate-800/80 text-slate-200 text-[11px] shrink-0">
-              <span>Original Certificate (click a field to highlight)</span>
+              <span className="truncate">Original Certificate</span>
               <button
                 type="button"
                 onClick={() => setViewRotation((r) => (r + 90) % 360)}
-                className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-white font-semibold cursor-pointer"
+                className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white font-semibold cursor-pointer shrink-0"
               >
-                ↻ Rotate View ({viewRotation}°)
+                ↻ Rotate ({viewRotation}°)
               </button>
             </div>
-            <div className="flex-1 overflow-auto flex items-center justify-center p-4">
+            <div className="flex-1 overflow-auto flex items-center justify-center p-3 sm:p-4">
               <div
                 className="relative inline-block max-w-full transition-transform duration-200"
                 style={{ transform: `rotate(${viewRotation}deg)` }}
@@ -222,7 +249,7 @@ export function CertificateVerificationModal({
           </div>
 
           {/* Right Pane: Canonical Extracted Fields */}
-          <div className="overflow-y-auto p-4 space-y-5 bg-slate-50/50">
+          <div className={`${mobileTab === "fields" ? "block" : "hidden"} lg:block overflow-y-auto p-3 sm:p-4 space-y-4 bg-slate-50/50`}>
             {CANONICAL_SECTIONS.map((section) => {
               const secData = (draft[section.key] as Record<string, any>) || {};
               const visibleFields = section.fields.filter((f) => {
@@ -336,15 +363,15 @@ export function CertificateVerificationModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <p className="text-[11px] text-slate-500">
+        <div className="px-3.5 py-3 sm:px-4 bg-white border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shrink-0">
+          <p className="hidden sm:block text-[11px] text-slate-500">
             Original OCR evidence is preserved. Rejected fields will not be applied to the booking form.
           </p>
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+              className="px-4 py-2.5 sm:py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
             >
               Cancel
             </button>
@@ -356,9 +383,9 @@ export function CertificateVerificationModal({
                   extraction_status: "verified",
                 })
               }
-              className="px-4 py-2 rounded-lg bg-[#81B71A] hover:bg-[#72a316] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              className="px-4 py-2.5 sm:py-2 rounded-lg bg-[#81B71A] hover:bg-[#72a316] text-white text-xs font-bold shadow-xs transition cursor-pointer"
             >
-              Apply Verified Fields to Booking
+              Apply Fields
             </button>
           </div>
         </div>
